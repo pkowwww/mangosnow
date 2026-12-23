@@ -1,0 +1,53 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: read version from meson.build
+        run: |
+          echo "VERSION=$(grep -m1 "version :" meson.build | sed "s/.*version : '\([^']*\)'.*/\1/")" >> "$GITHUB_ENV"
+
+      - name: skip if release already exists
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "release v${VERSION} already exists, nothing to do"
+          fi
+
+      - name: install dependencies
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build libwayland-dev wayland-protocols libcjson-dev libdrm-dev libgbm-dev
+
+      - name: build
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          meson setup build
+          ninja -C build
+
+      - name: package
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          strip build/mangosnow
+          tar -czf "mangosnow-${VERSION}-linux-x86_64.tar.gz" -C build mangosnow
+
+      - name: create release
+        if: steps.check.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --title "v${VERSION}" --generate-notes "mangosnow-${VERSION}-linux-x86_64.tar.gz"
