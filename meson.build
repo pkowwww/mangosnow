@@ -1,0 +1,69 @@
+project('mangosnow', 'c',
+  version : '0.1.0',
+  license : 'MIT',
+  default_options : [
+    'c_std=c11',
+    'warning_level=3',
+    'werror=true',
+    'buildtype=release',
+  ],
+)
+
+cc = meson.get_compiler('c')
+add_project_arguments(cc.get_supported_arguments([
+  '-Wshadow',
+  '-Wconversion',
+  '-Wstrict-prototypes',
+  '-Wmissing-prototypes',
+  '-Wno-unused-parameter',
+]), language : 'c')
+add_project_arguments('-D_GNU_SOURCE', language : 'c')
+
+wayland_client = dependency('wayland-client')
+wayland_protocols = dependency('wayland-protocols')
+cjson = dependency('libcjson')
+math = cc.find_library('m', required : true)
+
+scanner = find_program('wayland-scanner')
+proto_dir = wayland_protocols.get_variable(pkgconfig : 'pkgdatadir')
+
+gen_header = generator(scanner,
+  output : '@BASENAME@-protocol.h',
+  arguments : ['client-header', '@INPUT@', '@OUTPUT@'],
+)
+gen_code = generator(scanner,
+  output : '@BASENAME@-protocol.c',
+  arguments : ['private-code', '@INPUT@', '@OUTPUT@'],
+)
+
+wlr_layer_xml = files('protocols/wlr-layer-shell-unstable-v1.xml')
+fractional_xml = files(proto_dir / 'staging/fractional-scale/fractional-scale-v1.xml')
+viewporter_xml = files(proto_dir / 'stable/viewporter/viewporter.xml')
+xdg_shell_xml = files(proto_dir / 'stable/xdg-shell/xdg-shell.xml')
+
+protocol_sources = [
+  gen_header.process(xdg_shell_xml),
+  gen_code.process(xdg_shell_xml),
+  gen_header.process(wlr_layer_xml),
+  gen_code.process(wlr_layer_xml),
+  gen_header.process(fractional_xml),
+  gen_code.process(fractional_xml),
+  gen_header.process(viewporter_xml),
+  gen_code.process(viewporter_xml),
+]
+
+sources = [
+  'src/main.c',
+  'src/config.c',
+  'src/ipc.c',
+  'src/snow.c',
+  'src/sprites.c',
+  'src/render.c',
+  'src/wayland.c',
+] + protocol_sources
+
+executable('mangosnow', sources,
+  include_directories : include_directories('src'),
+  dependencies : [wayland_client, cjson, math],
+  install : true,
+)
