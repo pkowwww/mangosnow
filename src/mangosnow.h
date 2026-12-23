@@ -77,7 +77,59 @@ typedef struct {
     bool minimized;
     bool fullscreen;
     bool floating;
+    bool maximized;
+    bool overlay;
+    bool focused;
+    uint64_t z_stamp;
 } ClientInfo;
+
+#define MAX_INPUT_DEVICES 32
+#define INPUT_KEY_WORDS 12
+#define INPUT_EVENT_DRAG_PRESS 1
+#define INPUT_EVENT_DRAG_RELEASE 2
+
+typedef struct {
+    int fd;
+    char path[64];
+    uint64_t keys[INPUT_KEY_WORDS];
+} InputDevice;
+
+typedef struct {
+    bool mouse_down;
+    bool started;
+    bool gave_up;
+    bool release_pending;
+    int client_id;
+    float press_x;
+    float press_y;
+    int grab_x;
+    int grab_y;
+    int card_x;
+    int card_y;
+    int card_w;
+    int card_h;
+    int old_x;
+    int old_y;
+    int old_w;
+    int old_h;
+    uint64_t press_ns;
+    uint64_t release_ns;
+    uint64_t release_deadline_ns;
+    ClientInfo press_clients[MAX_CLIENTS];
+    int press_client_count;
+} DragState;
+
+typedef struct {
+    int fd;
+    int state;
+    char cmd[64];
+    size_t cmd_len;
+    size_t cmd_off;
+    char *buf;
+    size_t len;
+    size_t cap;
+    uint64_t started_ns;
+} IpcAsync;
 
 typedef struct {
     int x0;
@@ -290,6 +342,11 @@ struct App {
     uint64_t next_watch_retry_ns;
     uint64_t next_poll_ns;
     uint64_t last_clients_ns;
+    uint64_t motion_until_ns;
+    int last_focused_id;
+    uint64_t focus_clock;
+    IpcAsync clients_req;
+    IpcAsync cursor_req;
     bool cursor_valid;
     float cursor_x;
     float cursor_y;
@@ -299,6 +356,14 @@ struct App {
     uint64_t cursor_last_ns;
     uint64_t next_cursor_ns;
     uint64_t next_monitor_ns;
+
+    InputDevice input_devs[MAX_INPUT_DEVICES];
+    int input_dev_count;
+    uint64_t next_input_scan_ns;
+    bool input_left_down;
+    bool input_meta_down;
+    bool input_scan_warned;
+    DragState drag;
 
     uint64_t started_ns;
     uint64_t frames_committed;
@@ -319,7 +384,13 @@ int ipc_fetch_monitors(MonitorInfo *out, int max_count, int *count);
 int ipc_fetch_clients(ClientInfo *out, int max_count, int *count);
 int ipc_parse_clients(const char *line, ClientInfo *out, int max_count, int *count);
 int ipc_fetch_cursor(float *x, float *y, char *monitor, size_t monitor_cap);
+int ipc_parse_cursor(const char *line, float *x, float *y, char *monitor, size_t monitor_cap);
 int ipc_watch_connect(void);
+void ipc_async_init(IpcAsync *req);
+void ipc_async_close(IpcAsync *req);
+bool ipc_async_start(IpcAsync *req, const char *command);
+short ipc_async_events(const IpcAsync *req);
+int ipc_async_step(IpcAsync *req);
 
 /* snow.c */
 void snow_init(SnowScene *scene, int width, int height, int count, uint64_t seed);
@@ -346,6 +417,12 @@ bool render_commit(Output *output, uint64_t now_ns);
 bool render_commit_transparent(Output *output);
 void render_mark_all_dirty(Output *output);
 void render_sync_piles(Output *output);
+
+/* input.c */
+void input_scan(App *app, uint64_t now);
+int input_read_device(App *app, int index);
+int input_find_fd(const App *app, int fd);
+void input_close(App *app);
 
 /* wayland.c */
 int wayland_init(App *app);
