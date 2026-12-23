@@ -1,6 +1,7 @@
 #include "mangosnow.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <math.h>
 #include <poll.h>
@@ -11,8 +12,11 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include <gbm.h>
+#include <drm_fourcc.h>
 
 #include "fractional-scale-v1-protocol.h"
+#include "linux-dmabuf-unstable-v1-protocol.h"
 #include "viewporter-protocol.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
 
@@ -60,7 +64,16 @@ static void destroy_buffers(Output *o)
             wl_buffer_destroy(b->wl);
             b->wl = NULL;
         }
-        if (b->pixels && b->size > 0) {
+        if (b->bo) {
+            if (b->dmabuf)
+                gbm_bo_unmap(b->bo, b->map_data);
+            gbm_bo_destroy(b->bo);
+            b->bo = NULL;
+            b->map_data = NULL;
+            b->dmabuf = NULL;
+            free(b->pixels);
+            b->pixels = NULL;
+        } else if (b->pixels && b->size > 0) {
             munmap(b->pixels, b->size);
             b->pixels = NULL;
         }
@@ -172,6 +185,88 @@ static int create_shm_buffer(App *app, Buffer *b, int width, int height)
     return 0;
 }
 
+static int create_dmabuf_buffer(App *app, Buffer *b, int width, int height)
+{
+    if (!app->dmabuf || !app->gbm)
+        return -1;
+    struct gbm_bo *bo = gbm_bo_create(app->gbm, (uint32_t)width, (uint32_t)height,
+                                      DRM_FORMAT_ARGB8888,
+                                      GBM_BO_USE_LINEAR | GBM_BO_USE_WRITE);
+    if (!bo) {
+        fprintf(stderr, "mangosnow: gbm_bo_create failed\n");
+        return -1;
+    }
+    uint32_t map_stride = 0;
+    void *map_data = NULL;
+    void *map = gbm_bo_map(bo, 0, 0, (uint32_t)width, (uint32_t)height,
+                           GBM_BO_TRANSFER_WRITE, &map_stride, &map_data);
+    if (!map) {
+        fprintf(stderr, "mangosnow: gbm_bo_map failed\n");
+        gbm_bo_destroy(bo);
+        return -1;
+    }
+    int fd = gbm_bo_get_fd(bo);
+    if (fd < 0) {
+        fprintf(stderr, "mangosnow: gbm_bo_get_fd failed\n");
+        gbm_bo_unmap(bo, map_data);
+        gbm_bo_destroy(bo);
+        return -1;
+    }
+    uint32_t format = gbm_bo_get_format(bo);
+    uint32_t bo_stride = gbm_bo_get_stride_for_plane(bo, 0);
+    uint32_t offset = gbm_bo_get_offset(bo, 0);
+    uint64_t modifier = gbm_bo_get_modifier(bo);
+    if (bo_stride == 0)
+        bo_stride = map_stride;
+    struct zwp_linux_buffer_params_v1 *params =
+        zwp_linux_dmabuf_v1_create_params(app->dmabuf);
+    if (!params) {
+        close(fd);
+        gbm_bo_unmap(bo, map_data);
+        gbm_bo_destroy(bo);
+        return -1;
+    }
+    zwp_linux_buffer_params_v1_add(params, fd, 0, offset, bo_stride,
+                                   (uint32_t)(modifier >> 32),
+                                   (uint32_t)(modifier & 0xffffffffu));
+    struct wl_buffer *wl = zwp_linux_buffer_params_v1_create_immed(
+        params, width, height, format, 0);
+    zwp_linux_buffer_params_v1_destroy(params);
+    close(fd);
+    if (!wl) {
+        gbm_bo_unmap(bo, map_data);
+        gbm_bo_destroy(bo);
+        return -1;
+    }
+
+    size_t stride = (size_t)width * 4u;
+    size_t size = stride * (size_t)height;
+    uint32_t *shadow = calloc(1, size);
+    if (!shadow) {
+        wl_buffer_destroy(wl);
+        gbm_bo_unmap(bo, map_data);
+        gbm_bo_destroy(bo);
+        return -1;
+    }
+    memset(map, 0, (size_t)map_stride * (size_t)height);
+    memset(b, 0, sizeof(*b));
+    b->wl = wl;
+    b->bo = bo;
+    b->map_data = map_data;
+    b->dmabuf = map;
+    b->dmabuf_stride = (int)map_stride;
+    b->pixels = shadow;
+    b->size = size;
+    b->width = width;
+    b->height = height;
+    b->stride = (int)stride;
+    b->busy = false;
+    b->full_dirty = true;
+    b->boxes = NULL;
+    wl_buffer_add_listener(wl, &buffer_listener, b);
+    return 0;
+}
+
 static void fractional_preferred_scale(void *data, struct wp_fractional_scale_v1 *fractional,
                                        uint32_t scale)
 {
@@ -252,7 +347,10 @@ static bool output_prepare_buffers(Output *o)
     o->px_scale_y = o->logical_h > 0 ? (float)o->buf_h / (float)o->logical_h : 1.0f;
 
     for (int i = 0; i < BUFFERS_PER_OUTPUT; i++) {
-        if (create_shm_buffer(app, &o->buffers[i], o->buf_w, o->buf_h) < 0) {
+        int created = create_dmabuf_buffer(app, &o->buffers[i], o->buf_w, o->buf_h);
+        if (created < 0)
+            created = create_shm_buffer(app, &o->buffers[i], o->buf_w, o->buf_h);
+        if (created < 0) {
             destroy_buffers(o);
             return false;
         }
@@ -730,6 +828,10 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         app->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, v);
     } else if (strcmp(interface, wl_shm_interface.name) == 0) {
         app->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+    } else if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0) {
+        uint32_t v = version < 4 ? version : 4;
+        if (v >= 2 && !app->dmabuf)
+            app->dmabuf = wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, v);
     } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
         uint32_t v = version < 4 ? version : 4;
         app->layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, v);
@@ -784,6 +886,7 @@ static const struct wl_registry_listener registry_listener = {
 
 int wayland_init(App *app)
 {
+    app->gbm_fd = -1;
     app->display = wl_display_connect(NULL);
     if (!app->display) {
         fprintf(stderr, "mangosnow: cannot connect to Wayland display\n");
@@ -810,6 +913,20 @@ int wayland_init(App *app)
     }
     if (!app->fs_mgr || !app->viewporter)
         fprintf(stderr, "mangosnow: fractional-scale/viewporter not available, using integer scale\n");
+    if (app->dmabuf) {
+        int fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+        if (fd < 0)
+            fd = open("/dev/dri/card1", O_RDWR | O_CLOEXEC);
+        if (fd >= 0) {
+            app->gbm = gbm_create_device(fd);
+            if (app->gbm)
+                app->gbm_fd = fd;
+            else
+                close(fd);
+        }
+        if (!app->gbm)
+            fprintf(stderr, "mangosnow: GBM unavailable, falling back to wl_shm\n");
+    }
 
     int client_count = 0;
     if (ipc_fetch_clients(app->clients, MAX_CLIENTS, &client_count) == 0) {
@@ -1117,6 +1234,18 @@ void wayland_shutdown(App *app)
             slot->obj = NULL;
             slot->used = false;
         }
+    }
+    if (app->gbm) {
+        gbm_device_destroy(app->gbm);
+        app->gbm = NULL;
+    }
+    if (app->gbm_fd >= 0) {
+        close(app->gbm_fd);
+        app->gbm_fd = -1;
+    }
+    if (app->dmabuf) {
+        zwp_linux_dmabuf_v1_destroy(app->dmabuf);
+        app->dmabuf = NULL;
     }
     if (app->fs_mgr)
         wp_fractional_scale_manager_v1_destroy(app->fs_mgr);

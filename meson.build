@@ -23,6 +23,8 @@ wayland_client = dependency('wayland-client')
 wayland_protocols = dependency('wayland-protocols')
 cjson = dependency('libcjson')
 math = cc.find_library('m', required : true)
+gbm = dependency('gbm')
+libdrm = dependency('libdrm')
 
 scanner = find_program('wayland-scanner')
 proto_dir = wayland_protocols.get_variable(pkgconfig : 'pkgdatadir')
@@ -40,6 +42,7 @@ wlr_layer_xml = files('protocols/wlr-layer-shell-unstable-v1.xml')
 fractional_xml = files(proto_dir / 'staging/fractional-scale/fractional-scale-v1.xml')
 viewporter_xml = files(proto_dir / 'stable/viewporter/viewporter.xml')
 xdg_shell_xml = files(proto_dir / 'stable/xdg-shell/xdg-shell.xml')
+linux_dmabuf_xml = files(proto_dir / 'unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml')
 
 protocol_sources = [
   gen_header.process(xdg_shell_xml),
@@ -50,6 +53,8 @@ protocol_sources = [
   gen_code.process(fractional_xml),
   gen_header.process(viewporter_xml),
   gen_code.process(viewporter_xml),
+  gen_header.process(linux_dmabuf_xml),
+  gen_code.process(linux_dmabuf_xml),
 ]
 
 sources = [
@@ -64,6 +69,6 @@ sources = [
 
 executable('mangosnow', sources,
   include_directories : include_directories('src'),
-  dependencies : [wayland_client, cjson, math],
+  dependencies : [wayland_client, cjson, math, gbm, libdrm],
   install : true,
 )

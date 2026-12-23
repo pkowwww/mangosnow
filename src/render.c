@@ -1,6 +1,7 @@
 #include "mangosnow.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <wayland-client.h>
@@ -52,11 +53,6 @@ static bool clip_rect(const Output *o, Rect *r)
     if (r->y1 > o->buf_h)
         r->y1 = o->buf_h;
     return r->x0 < r->x1 && r->y0 < r->y1;
-}
-
-static bool rects_overlap(const Rect *a, const Rect *b)
-{
-    return a->x0 <= b->x1 && b->x0 <= a->x1 && a->y0 <= b->y1 && b->y0 <= a->y1;
 }
 
 static void rect_union(Rect *dst, const Rect *src)
@@ -222,6 +218,24 @@ static void draw_piles_region(const Output *o, Buffer *b, const Rect *clip)
 
 /* ---------- Flake sprites ---------- */
 
+static void flake_render_pos(const Output *o, const Flake *f, float *x, float *y)
+{
+    float a = o->render_alpha;
+    if (a < 0.0f)
+        a = 0.0f;
+    else if (a > 1.0f)
+        a = 1.0f;
+    *x = f->prev_x + (f->x - f->prev_x) * a;
+    *y = f->prev_y + (f->y - f->prev_y) * a;
+}
+
+static uint32_t mask_at(const Sprite *sp, int x, int y)
+{
+    if (x < 0 || y < 0 || x >= sp->size || y >= sp->size)
+        return 0;
+    return sp->alpha[(size_t)y * (size_t)sp->size + (size_t)x];
+}
+
 static void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int index,
                               const Rect *clip)
 {
@@ -243,27 +257,63 @@ static void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int in
     if (alpha > 255)
         alpha = 255;
 
+    float scale_x = o->px_scale_x > 0.0f ? o->px_scale_x : 1.0f;
+    float scale_y = o->px_scale_y > 0.0f ? o->px_scale_y : 1.0f;
+    float rx;
+    float ry;
+    flake_render_pos(o, f, &rx, &ry);
     int size = sp->size;
-    const uint8_t *mask = sp->alpha;
-    size_t row_words = (size_t)b->width;
-    int mask_x0 = x0 - box->x0;
-    int mask_y0 = y0 - box->y0;
+    float left = rx * scale_x - (float)size * 0.5f;
+    float top = ry * scale_y - (float)size * 0.5f;
+    int base_x = (int)floorf(left);
+    int base_y = (int)floorf(top);
+    float frac_x = left - (float)base_x;
+    float frac_y = top - (float)base_y;
+    if (frac_x < 0.0f)
+        frac_x = 0.0f;
+    if (frac_y < 0.0f)
+        frac_y = 0.0f;
 
-    for (int y = y0; y < y1; y++) {
-        const uint8_t *mrow = mask + (size_t)(mask_y0 + (y - y0)) * (size_t)size +
-                              (size_t)mask_x0;
-        uint32_t *drow = b->pixels + (size_t)y * row_words + (size_t)x0;
-        int count = x1 - x0;
-        for (int k = 0; k < count; k++) {
-            uint32_t m = mrow[k];
+    int dst_x0 = base_x > x0 ? base_x : x0;
+    int dst_y0 = base_y > y0 ? base_y : y0;
+    int dst_x1 = base_x + size + 1 < x1 ? base_x + size + 1 : x1;
+    int dst_y1 = base_y + size + 1 < y1 ? base_y + size + 1 : y1;
+    if (dst_x0 >= dst_x1 || dst_y0 >= dst_y1)
+        return;
+
+    size_t row_words = (size_t)b->width;
+    for (int y = dst_y0; y < dst_y1; y++) {
+        float sy = (float)(y - base_y) - frac_y;
+        int my0 = (int)floorf(sy);
+        float fy = sy - (float)my0;
+        uint32_t wy = (uint32_t)lroundf(fy * 256.0f);
+        if (wy > 256)
+            wy = 256;
+        int my1 = my0 + 1;
+        uint32_t *drow = b->pixels + (size_t)y * row_words + (size_t)dst_x0;
+        for (int x = dst_x0; x < dst_x1; x++) {
+            float sx = (float)(x - base_x) - frac_x;
+            int mx0 = (int)floorf(sx);
+            float fx = sx - (float)mx0;
+            uint32_t wx = (uint32_t)lroundf(fx * 256.0f);
+            if (wx > 256)
+                wx = 256;
+            int mx1 = mx0 + 1;
+            uint32_t m00 = mask_at(sp, mx0, my0);
+            uint32_t m10 = mask_at(sp, mx1, my0);
+            uint32_t m01 = mask_at(sp, mx0, my1);
+            uint32_t m11 = mask_at(sp, mx1, my1);
+            uint32_t top_row = m00 * (256u - wx) + m10 * wx;
+            uint32_t bot_row = m01 * (256u - wx) + m11 * wx;
+            uint32_t m = (top_row * (256u - wy) + bot_row * wy + 32768u) >> 16;
             if (!m)
                 continue;
             uint32_t sa = (m * (uint32_t)alpha + 127u) / 255u;
             if (!sa)
                 continue;
-            uint32_t out = drow[k];
+            uint32_t out = drow[x - dst_x0];
             if (out == 0) {
-                drow[k] = tint_premult[sa];
+                drow[x - dst_x0] = tint_premult[sa];
                 continue;
             }
             uint32_t inv = inv_alpha[sa];
@@ -275,8 +325,27 @@ static void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int in
             uint32_t g = tint_g[sa] + (dg * inv + 127u) / 255u;
             uint32_t bv = tint_b[sa] + (db * inv + 127u) / 255u;
             uint32_t a = sa + (da * inv + 127u) / 255u;
-            drow[k] = (a << 24) | (r << 16) | (g << 8) | bv;
+            drow[x - dst_x0] = (a << 24) | (r << 16) | (g << 8) | bv;
         }
+    }
+}
+
+static void present_rect(Buffer *b, const Rect *r)
+{
+    if (!b->dmabuf)
+        return;
+    int x0 = r->x0 < 0 ? 0 : r->x0;
+    int y0 = r->y0 < 0 ? 0 : r->y0;
+    int x1 = r->x1 > b->width ? b->width : r->x1;
+    int y1 = r->y1 > b->height ? b->height : r->y1;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    size_t row_bytes = (size_t)(x1 - x0) * 4u;
+    size_t offset = (size_t)x0 * 4u;
+    const uint8_t *src = (const uint8_t *)b->pixels;
+    for (int y = y0; y < y1; y++) {
+        memcpy(b->dmabuf + (size_t)y * (size_t)b->dmabuf_stride + offset,
+               src + (size_t)y * (size_t)b->stride + offset, row_bytes);
     }
 }
 
@@ -337,27 +406,35 @@ static int scene_capacity(const SnowScene *scene)
     return scene->count + MAX_DEBRIS;
 }
 
-static void compute_flake_boxes(Output *o)
+static void compute_one_box(Output *o, const Flake *f, int index)
 {
     SnowScene *scene = &o->snow;
     float scale_x = o->px_scale_x > 0.0f ? o->px_scale_x : 1.0f;
     float scale_y = o->px_scale_y > 0.0f ? o->px_scale_y : 1.0f;
     float scale = (scale_x + scale_y) * 0.5f;
-
-    for (int i = 0; i < scene->count; i++) {
-        const Flake *f = &scene->flakes[i];
-        const Sprite *sp = sprites_pick(&o->app->sprites, f->shape, f->radius, scale);
-        o->cur_sprites[i] = sp;
-        if (!sp) {
-            o->cur_boxes[i] = (Rect){0, 0, 0, 0};
-            continue;
-        }
-        int size = sp->size;
-        int left = (int)lroundf(f->x * scale_x - (float)size * 0.5f);
-        int top = (int)lroundf(f->y * scale_y - (float)size * 0.5f);
-        o->cur_boxes[i] = (Rect){left, top, left + size, top + size};
+    (void)scene;
+    const Sprite *sp = sprites_pick(&o->app->sprites, f->shape, f->radius, scale);
+    o->cur_sprites[index] = sp;
+    if (!sp) {
+        o->cur_boxes[index] = (Rect){0, 0, 0, 0};
+        return;
     }
+    float rx;
+    float ry;
+    flake_render_pos(o, f, &rx, &ry);
+    int size = sp->size;
+    float left = rx * scale_x - (float)size * 0.5f;
+    float top = ry * scale_y - (float)size * 0.5f;
+    int x0 = (int)floorf(left);
+    int y0 = (int)floorf(top);
+    o->cur_boxes[index] = (Rect){x0, y0, x0 + size + 1, y0 + size + 1};
+}
 
+static void compute_flake_boxes(Output *o)
+{
+    SnowScene *scene = &o->snow;
+    for (int i = 0; i < scene->count; i++)
+        compute_one_box(o, &scene->flakes[i], i);
     int base = scene->count;
     for (int j = 0; j < MAX_DEBRIS; j++) {
         int index = base + j;
@@ -366,27 +443,8 @@ static void compute_flake_boxes(Output *o)
             o->cur_boxes[index] = (Rect){0, 0, 0, 0};
             continue;
         }
-        const Flake *f = &scene->debris[j];
-        const Sprite *sp = sprites_pick(&o->app->sprites, f->shape, f->radius, scale);
-        o->cur_sprites[index] = sp;
-        if (!sp) {
-            o->cur_boxes[index] = (Rect){0, 0, 0, 0};
-            continue;
-        }
-        int size = sp->size;
-        int left = (int)lroundf(f->x * scale_x - (float)size * 0.5f);
-        int top = (int)lroundf(f->y * scale_y - (float)size * 0.5f);
-        o->cur_boxes[index] = (Rect){left, top, left + size, top + size};
+        compute_one_box(o, &scene->debris[j], index);
     }
-}
-
-static void damage_rect(Output *o, Buffer *b, Rect r)
-{
-    if (!clip_rect(o, &r))
-        return;
-    clear_region(b, &r);
-    draw_scene_region(o, b, &r);
-    wl_surface_damage_buffer(o->surface, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
 }
 
 static bool render_full(Output *o, Buffer *b)
@@ -509,6 +567,102 @@ void render_sync_piles(Output *o)
     }
 }
 
+static bool rect_contains_rect(const Rect *outer, const Rect *inner)
+{
+    return outer->x0 <= inner->x0 && outer->y0 <= inner->y0 &&
+           outer->x1 >= inner->x1 && outer->y1 >= inner->y1;
+}
+
+static bool rect_intersect(const Rect *a, const Rect *b, Rect *out)
+{
+    int x0 = a->x0 > b->x0 ? a->x0 : b->x0;
+    int y0 = a->y0 > b->y0 ? a->y0 : b->y0;
+    int x1 = a->x1 < b->x1 ? a->x1 : b->x1;
+    int y1 = a->y1 < b->y1 ? a->y1 : b->y1;
+    if (x0 >= x1 || y0 >= y1)
+        return false;
+    *out = (Rect){x0, y0, x1, y1};
+    return true;
+}
+
+static void rect_add(Rect *acc, bool *has, const Rect *b)
+{
+    if (!*has) {
+        *acc = *b;
+        *has = true;
+        return;
+    }
+    rect_union(acc, b);
+}
+
+static void init_cells(Output *o)
+{
+    if (o->cells_init)
+        return;
+    for (int row = 0; row < DAMAGE_ROWS; row++) {
+        for (int col = 0; col < DAMAGE_COLS; col++) {
+            int idx = row * DAMAGE_COLS + col;
+            DamageCell *c = &o->cells[idx];
+            c->cell.x0 = col * o->buf_w / DAMAGE_COLS;
+            c->cell.x1 = (col + 1) * o->buf_w / DAMAGE_COLS;
+            c->cell.y0 = row * o->buf_h / DAMAGE_ROWS;
+            c->cell.y1 = (row + 1) * o->buf_h / DAMAGE_ROWS;
+            c->rect = (Rect){0, 0, 0, 0};
+            c->valid = false;
+            c->active = false;
+        }
+    }
+    o->cells_init = true;
+}
+
+static void add_box_to_cells(Output *o, Rect *req, bool *has_req, const Rect *b)
+{
+    Rect clipped = *b;
+    if (!clip_rect(o, &clipped))
+        return;
+    for (int i = 0; i < DAMAGE_CELLS; i++) {
+        Rect part;
+        if (rect_intersect(&clipped, &o->cells[i].cell, &part))
+            rect_add(&req[i], &has_req[i], &part);
+    }
+}
+
+static Rect snap_rect_to_cell(const Rect *r, const Rect *cell, int grid)
+{
+    int x0 = (r->x0 / grid) * grid;
+    int y0 = (r->y0 / grid) * grid;
+    int x1 = ((r->x1 + grid - 1) / grid) * grid;
+    int y1 = ((r->y1 + grid - 1) / grid) * grid;
+    if (x0 < cell->x0)
+        x0 = cell->x0;
+    if (y0 < cell->y0)
+        y0 = cell->y0;
+    if (x1 > cell->x1)
+        x1 = cell->x1;
+    if (y1 > cell->y1)
+        y1 = cell->y1;
+    return (Rect){x0, y0, x1, y1};
+}
+
+static void update_damage_cell(DamageCell *c, const Rect *desired, bool has_req)
+{
+    if (!has_req) {
+        c->active = false;
+        return;
+    }
+    if (!c->valid) {
+        c->rect = *desired;
+        c->valid = true;
+    } else if (rect_contains_rect(&c->rect, desired)) {
+        /* Shrink: new rect is a subset of the last committed one. */
+        c->rect = *desired;
+    } else {
+        /* Grow: new rect contains the last committed one. */
+        rect_union(&c->rect, desired);
+    }
+    c->active = true;
+}
+
 bool render_commit(Output *o, uint64_t now_ns)
 {
     if (!o->configured || o->buffer_count <= 0 || o->buf_w <= 0 || o->buf_h <= 0)
@@ -524,52 +678,84 @@ bool render_commit(Output *o, uint64_t now_ns)
     if (!target)
         return false;
 
+    o->render_alpha = (float)(o->accum / FIXED_DT);
     compute_flake_boxes(o);
     int capacity = scene_capacity(&o->snow);
 
     if (target->full_dirty) {
         render_full(o, target);
+        Rect full_rect = {0, 0, target->width, target->height};
+        present_rect(target, &full_rect);
+        for (int i = 0; i < DAMAGE_CELLS; i++) {
+            o->cells[i].rect = (Rect){0, 0, 0, 0};
+            o->cells[i].valid = false;
+            o->cells[i].active = false;
+        }
+        for (int i = 0; i < o->buffer_count; i++)
+            o->buffers[i].pile_rect_count = 0;
         wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
+        if (capacity > 0 && o->cur_boxes && target->boxes)
+            memcpy(target->boxes, o->cur_boxes, (size_t)capacity * sizeof(Rect));
     } else {
-        int count = o->snow.count;
-        for (int i = 0; i < capacity; i++) {
-            Rect old_box = target->boxes[i];
-            Rect new_box = o->cur_boxes[i];
-            Rect oc = old_box;
-            Rect nc = new_box;
-            bool oh = clip_rect(o, &oc);
-            bool nh = clip_rect(o, &nc);
-            if (!oh && !nh)
+        init_cells(o);
+        Rect req[DAMAGE_CELLS];
+        bool has_req[DAMAGE_CELLS];
+        for (int i = 0; i < DAMAGE_CELLS; i++) {
+            req[i] = (Rect){0, 0, 0, 0};
+            has_req[i] = false;
+        }
+
+        SnowScene *scene = &o->snow;
+        int count = scene->count;
+        for (int index = 0; index < capacity; index++) {
+            bool exists = index < count || index - count < scene->debris_count;
+            if (!exists)
                 continue;
-            if (oh && nh) {
-                if (oc.x0 == nc.x0 && oc.y0 == nc.y0 && oc.x1 == nc.x1 && oc.y1 == nc.y1)
-                    continue;
-                if (rects_overlap(&oc, &nc)) {
-                    Rect merged = oc;
-                    rect_union(&merged, &nc);
-                    damage_rect(o, target, merged);
-                } else {
-                    damage_rect(o, target, oc);
-                    damage_rect(o, target, nc);
-                }
-            } else if (oh) {
-                damage_rect(o, target, oc);
-            } else {
-                damage_rect(o, target, nc);
+            Rect nb = o->cur_boxes[index];
+            Rect ob = target->boxes ? target->boxes[index] : (Rect){0, 0, 0, 0};
+            Rect nbc = nb;
+            Rect obc = ob;
+            bool nh = clip_rect(o, &nbc);
+            bool oh = clip_rect(o, &obc);
+            bool hb = false;
+            Rect b = {0, 0, 0, 0};
+            if (oh) {
+                rect_add(&b, &hb, &obc);
+                if (nh)
+                    rect_union(&b, &nbc);
+            } else if (nh) {
+                rect_add(&b, &hb, &nbc);
             }
-            target->boxes[i] = new_box;
+            if (hb)
+                add_box_to_cells(o, req, has_req, &b);
         }
         for (int i = 0; i < target->pile_rect_count; i++) {
-            Rect r = target->pile_rects[i];
-            damage_rect(o, target, r);
+            Rect pr = target->pile_rects[i];
+            add_box_to_cells(o, req, has_req, &pr);
         }
         target->pile_rect_count = 0;
+
+        for (int i = 0; i < DAMAGE_CELLS; i++) {
+            if (has_req[i])
+                req[i] = snap_rect_to_cell(&req[i], &o->cells[i].cell, 8);
+            update_damage_cell(&o->cells[i], &req[i], has_req[i]);
+            if (!o->cells[i].active)
+                continue;
+            Rect r = o->cells[i].rect;
+            if (!rect_intersect(&r, &o->cells[i].cell, &r))
+                continue;
+            clear_region(target, &r);
+            draw_scene_region(o, target, &r);
+            present_rect(target, &r);
+            wl_surface_damage_buffer(o->surface, r.x0, r.y0, r.x1 - r.x0,
+                                     r.y1 - r.y0);
+        }
+
+        if (capacity > 0 && o->cur_boxes && target->boxes)
+            memcpy(target->boxes, o->cur_boxes, (size_t)capacity * sizeof(Rect));
         if (count == 0 && capacity == 0)
             return false;
     }
-
-    if (capacity > 0 && o->cur_boxes && target->boxes)
-        memcpy(target->boxes, o->cur_boxes, (size_t)capacity * sizeof(Rect));
 
     if (!o->frame_cb) {
         o->frame_cb = wl_surface_frame(o->surface);
@@ -601,6 +787,8 @@ bool render_commit_transparent(Output *o)
         return false;
 
     memset(target->pixels, 0, target->size);
+    Rect full_rect = {0, 0, target->width, target->height};
+    present_rect(target, &full_rect);
     target->full_dirty = true;
     target->pile_rect_count = 0;
 

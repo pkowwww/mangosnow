@@ -13,6 +13,9 @@
 #define MAX_DEBRIS 192
 #define MAX_PILES 64
 #define PILE_DAMAGE_MAX 64
+#define DAMAGE_COLS 5
+#define DAMAGE_ROWS 4
+#define DAMAGE_CELLS (DAMAGE_COLS * DAMAGE_ROWS)
 #define FIXED_DT (1.0 / 120.0)
 
 struct wl_display;
@@ -30,6 +33,9 @@ struct wp_fractional_scale_manager_v1;
 struct wp_fractional_scale_v1;
 struct wp_viewporter;
 struct wp_viewport;
+struct zwp_linux_dmabuf_v1;
+struct gbm_device;
+struct gbm_bo;
 
 typedef struct App App;
 typedef struct Output Output;
@@ -81,7 +87,18 @@ typedef struct {
 } Rect;
 
 typedef struct {
+    Rect rect;
+    Rect cell;
+    bool valid;
+    bool active;
+} DamageCell;
+
+typedef struct {
     struct wl_buffer *wl;
+    struct gbm_bo *bo;
+    void *map_data;
+    uint8_t *dmabuf;
+    int dmabuf_stride;
     uint32_t *pixels;
     size_t size;
     int width;
@@ -118,6 +135,8 @@ typedef struct {
 typedef struct {
     float x;
     float y;
+    float prev_x;
+    float prev_y;
     float vx;
     float vy;
     float radius;
@@ -221,6 +240,10 @@ struct Output {
 
     Rect *cur_boxes;
     const Sprite **cur_sprites;
+
+    DamageCell cells[DAMAGE_CELLS];
+    bool cells_init;
+    float render_alpha;
 };
 
 typedef struct {
@@ -247,6 +270,9 @@ struct App {
     struct zwlr_layer_shell_v1 *layer_shell;
     struct wp_fractional_scale_manager_v1 *fs_mgr;
     struct wp_viewporter *viewporter;
+    struct zwp_linux_dmabuf_v1 *dmabuf;
+    struct gbm_device *gbm;
+    int gbm_fd;
 
     WlOutputGlobal wl_outputs[32];
     int wl_output_count;

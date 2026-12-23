@@ -201,6 +201,8 @@ static void spawn_flake(Flake *f, SnowScene *scene, bool initial, int forced_lay
     f->x = rng_range(rng, -MARGIN, (float)scene->width + MARGIN);
     f->y = initial ? rng_range(rng, 0.0f, (float)scene->height)
                    : -rng_range(rng, 6.0f, TOP_SPAWN);
+    f->prev_x = f->x;
+    f->prev_y = f->y;
     f->vx = 0.0f;
     f->vy = fall;
     f->radius = radius;
@@ -381,6 +383,8 @@ static void spawn_clump(SnowScene *scene, float x, float y, float vx, float vy)
     float dt = (float)FIXED_DT;
     f->x = x;
     f->y = y;
+    f->prev_x = x;
+    f->prev_y = y;
     f->vx = vx;
     f->vy = vy;
     f->radius = rng_range(&scene->rng, 1.2f, 2.6f);
@@ -869,12 +873,18 @@ void snow_resize(SnowScene *scene, int width, int height)
     float span = (float)width + MARGIN * 2.0f;
     for (int i = 0; i < scene->count; i++) {
         Flake *f = &scene->flakes[i];
-        while (f->x < -MARGIN)
+        while (f->x < -MARGIN) {
             f->x += span;
-        while (f->x > (float)width + MARGIN)
+            f->prev_x += span;
+        }
+        while (f->x > (float)width + MARGIN) {
             f->x -= span;
-        if (f->y > (float)height + MARGIN)
+            f->prev_x -= span;
+        }
+        if (f->y > (float)height + MARGIN) {
             f->y = -rng_range(&scene->rng, 6.0f, TOP_SPAWN);
+            f->prev_y = f->y;
+        }
     }
 }
 
@@ -900,6 +910,8 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
 
     for (int i = 0; i < scene->count; i++) {
         Flake *f = &scene->flakes[i];
+        f->prev_x = f->x;
+        f->prev_y = f->y;
         if (f->landed) {
             Pile *pile = find_pile(scene, f->pile_key);
             if (!pile || !pile->present ||
@@ -929,8 +941,10 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
 
         if (f->x < -MARGIN) {
             f->x += span;
+            f->prev_x += span;
         } else if (f->x > (float)scene->width + MARGIN) {
             f->x -= span;
+            f->prev_x -= span;
         }
 
         float foot = f->y + f->radius * 0.5f;
@@ -944,6 +958,8 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
 
     for (int i = 0; i < scene->debris_count;) {
         Flake *f = &scene->debris[i];
+        f->prev_x = f->x;
+        f->prev_y = f->y;
         float target_vx = wind * (0.75f + 0.25f * f->depth);
         f->vx += (target_vx - f->vx) * f->drag_x;
         f->vy += (f->fall - f->vy) * f->drag_y;
