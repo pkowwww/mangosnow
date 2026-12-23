@@ -238,6 +238,9 @@ int ipc_parse_clients(const char *line, ClientInfo *out, int max_count, int *cou
         c->minimized = json_bool(item, "is_minimized");
         c->fullscreen = json_bool(item, "is_fullscreen");
         c->floating = json_bool(item, "is_floating");
+        c->maximized = json_bool(item, "is_maximized");
+        c->overlay = json_bool(item, "is_overlay");
+        c->focused = json_bool(item, "is_focused");
     }
 
     cJSON_Delete(root);
@@ -256,13 +259,9 @@ int ipc_fetch_clients(ClientInfo *out, int max_count, int *count)
     return rc;
 }
 
-int ipc_fetch_cursor(float *x, float *y, char *monitor, size_t monitor_cap)
+int ipc_parse_cursor(const char *line, float *x, float *y, char *monitor, size_t monitor_cap)
 {
-    char *line = ipc_request("get cursorpos", 80);
-    if (!line)
-        return -1;
     cJSON *root = cJSON_Parse(line);
-    free(line);
     if (!root)
         return -1;
     const cJSON *jx = cJSON_GetObjectItemCaseSensitive(root, "x");
@@ -284,6 +283,16 @@ int ipc_fetch_cursor(float *x, float *y, char *monitor, size_t monitor_cap)
     return 0;
 }
 
+int ipc_fetch_cursor(float *x, float *y, char *monitor, size_t monitor_cap)
+{
+    char *line = ipc_request("get cursorpos", 80);
+    if (!line)
+        return -1;
+    int rc = ipc_parse_cursor(line, x, y, monitor, monitor_cap);
+    free(line);
+    return rc;
+}
+
 int ipc_watch_connect(void)
 {
     int fd = ipc_connect();
@@ -298,4 +307,173 @@ int ipc_watch_connect(void)
     if (flags >= 0)
         fcntl(fd, F_SETFL, flags | O_NONBLOCK);
     return fd;
+}
+
+/* ---------- Non-blocking one-shot requests ---------- */
+
+enum {
+    IPC_ASYNC_CONNECT = 1,
+    IPC_ASYNC_WRITE,
+    IPC_ASYNC_READ,
+};
+
+void ipc_async_init(IpcAsync *req)
+{
+    memset(req, 0, sizeof(*req));
+    req->fd = -1;
+}
+
+void ipc_async_close(IpcAsync *req)
+{
+    if (req->fd >= 0)
+        close(req->fd);
+    free(req->buf);
+    memset(req, 0, sizeof(*req));
+    req->fd = -1;
+}
+
+static int ipc_async_try_write(IpcAsync *req)
+{
+    while (req->cmd_off < req->cmd_len) {
+        ssize_t n = send(req->fd, req->cmd + req->cmd_off, req->cmd_len - req->cmd_off,
+                         MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK)
+                return 0;
+            return -1;
+        }
+        if (n == 0)
+            return -1;
+        req->cmd_off += (size_t)n;
+    }
+    return 1;
+}
+
+bool ipc_async_start(IpcAsync *req, const char *command)
+{
+    if (req->fd >= 0)
+        return false;
+    const char *path = getenv("MANGO_INSTANCE_SIGNATURE");
+    if (!path || !*path)
+        return false;
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    if (strlen(path) >= sizeof(addr.sun_path))
+        return false;
+    memcpy(addr.sun_path, path, strlen(path) + 1);
+
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0)
+        return false;
+    int rc = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
+    if (rc < 0 && errno != EINPROGRESS) {
+        close(fd);
+        return false;
+    }
+
+    size_t cmd_len = strlen(command);
+    if (cmd_len + 1 >= sizeof(req->cmd)) {
+        close(fd);
+        return false;
+    }
+    memcpy(req->cmd, command, cmd_len);
+    req->cmd[cmd_len] = '\n';
+    req->cmd_len = cmd_len + 1;
+    req->cmd_off = 0;
+    req->fd = fd;
+    req->buf = NULL;
+    req->len = 0;
+    req->cap = 0;
+    req->started_ns = monotonic_ns();
+    req->state = IPC_ASYNC_WRITE;
+
+    if (rc == 0) {
+        int wr = ipc_async_try_write(req);
+        if (wr < 0) {
+            ipc_async_close(req);
+            return false;
+        }
+        if (wr > 0)
+            req->state = IPC_ASYNC_READ;
+    } else {
+        req->state = IPC_ASYNC_CONNECT;
+    }
+    return true;
+}
+
+short ipc_async_events(const IpcAsync *req)
+{
+    if (req->fd < 0)
+        return 0;
+    return req->state == IPC_ASYNC_READ ? POLLIN : POLLOUT;
+}
+
+static bool ipc_async_append(IpcAsync *req, const char *data, size_t len)
+{
+    size_t need = req->len + len + 1;
+    if (need > req->cap) {
+        size_t cap = req->cap ? req->cap : 4096;
+        while (cap < need)
+            cap *= 2;
+        char *next = realloc(req->buf, cap);
+        if (!next)
+            return false;
+        req->buf = next;
+        req->cap = cap;
+    }
+    memcpy(req->buf + req->len, data, len);
+    req->len += len;
+    req->buf[req->len] = '\0';
+    return true;
+}
+
+/* Returns 1 when a complete line is in req->buf, 0 while pending, -1 on error. */
+int ipc_async_step(IpcAsync *req)
+{
+    if (req->fd < 0)
+        return -1;
+
+    if (req->state == IPC_ASYNC_CONNECT) {
+        int err = 0;
+        socklen_t err_len = sizeof(err);
+        if (getsockopt(req->fd, SOL_SOCKET, SO_ERROR, &err, &err_len) < 0)
+            return -1;
+        if (err != 0)
+            return -1;
+        req->state = IPC_ASYNC_WRITE;
+    }
+    if (req->state == IPC_ASYNC_WRITE) {
+        int wr = ipc_async_try_write(req);
+        if (wr < 0)
+            return -1;
+        if (wr == 0)
+            return 0;
+        req->state = IPC_ASYNC_READ;
+    }
+
+    for (;;) {
+        char chunk[2048];
+        ssize_t n = recv(req->fd, chunk, sizeof(chunk), 0);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK)
+                return 0;
+            return -1;
+        }
+        if (n == 0)
+            return -1;
+        if (!ipc_async_append(req, chunk, (size_t)n))
+            return -1;
+        char *nl = memchr(req->buf, '\n', req->len);
+        if (nl) {
+            *nl = '\0';
+            req->len = (size_t)(nl - req->buf);
+            return 1;
+        }
+    }
 }

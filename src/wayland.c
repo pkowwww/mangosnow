@@ -499,26 +499,166 @@ static void update_fullscreen(App *app)
     }
 }
 
+static int client_layer_rank(const ClientInfo *c)
+{
+    if (c->overlay)
+        return 4;
+    if (c->fullscreen)
+        return 3;
+    if (c->floating)
+        return 2;
+    if (c->maximized)
+        return 1;
+    return 0;
+}
+
+/* Mango IPC does not expose stacking order, so approximate it from scene
+ * layers plus focus recency. Ascending order = bottom to top. */
+static int client_order_cmp(const void *a, const void *b)
+{
+    const ClientInfo *ca = a;
+    const ClientInfo *cb = b;
+    int la = client_layer_rank(ca);
+    int lb = client_layer_rank(cb);
+    if (la != lb)
+        return la < lb ? -1 : 1;
+    if (ca->z_stamp != cb->z_stamp)
+        return ca->z_stamp < cb->z_stamp ? -1 : 1;
+    if (ca->id != cb->id)
+        return ca->id < cb->id ? -1 : 1;
+    return 0;
+}
+
+static const ClientInfo *find_client_by_id(const App *app, int id)
+{
+    for (int i = 0; i < app->client_count; i++) {
+        if (app->clients[i].id == id)
+            return &app->clients[i];
+    }
+    return NULL;
+}
+
+static void refresh_snow_clients(App *app);
+static void drag_on_clients(App *app, uint64_t now);
+static void drag_on_cursor(App *app, uint64_t now);
+static void drag_input_press(App *app, uint64_t now);
+static void drag_input_release(App *app, uint64_t now);
+static void apply_cursor_sample(App *app, uint64_t now, float x, float y, const char *monitor);
+static Output *find_output_by_name(App *app, const char *name);
+
+static void refresh_snow_clients(App *app)
+{
+    if (!app->have_clients)
+        return;
+    ClientInfo eff[MAX_CLIENTS];
+    int count = app->client_count;
+    if (count < 0)
+        count = 0;
+    if (count > MAX_CLIENTS)
+        count = MAX_CLIENTS;
+    if (count > 0)
+        memcpy(eff, app->clients, (size_t)count * sizeof(ClientInfo));
+
+    DragState *d = &app->drag;
+    if ((d->started || d->release_pending) && d->client_id > 0) {
+        int idx = -1;
+        for (int i = 0; i < count; i++) {
+            if (eff[i].id == d->client_id) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx >= 0) {
+            ClientInfo dragged = eff[idx];
+            dragged.x = d->card_x;
+            dragged.y = d->card_y;
+            dragged.width = d->card_w;
+            dragged.height = d->card_h;
+            dragged.visible = true;
+            dragged.minimized = false;
+            dragged.fullscreen = false;
+            dragged.maximized = false;
+            dragged.floating = true;
+            dragged.overlay = true;
+            dragged.focused = true;
+            dragged.z_stamp = UINT64_MAX;
+            if (idx != count - 1)
+                memmove(&eff[idx], &eff[idx + 1],
+                        (size_t)(count - idx - 1) * sizeof(ClientInfo));
+            eff[count - 1] = dragged;
+        }
+    }
+
+    for (int i = 0; i < app->output_count; i++) {
+        Output *o = app->outputs[i];
+        if (o->snow.count > 0) {
+            snow_set_clients(&o->snow, eff, count, o->name, o->logical_x,
+                             o->logical_y, o->logical_w, o->logical_h,
+                             app->cfg.rounding);
+        }
+    }
+}
+
 static void apply_clients(App *app, const ClientInfo *clients, int count)
 {
     if (count < 0)
         count = 0;
     if (count > MAX_CLIENTS)
         count = MAX_CLIENTS;
+
+    ClientInfo next[MAX_CLIENTS];
     if (count > 0)
-        memcpy(app->clients, clients, (size_t)count * sizeof(ClientInfo));
+        memcpy(next, clients, (size_t)count * sizeof(ClientInfo));
+
+    bool geometry_changed = false;
+    int focused_index = -1;
+    for (int i = 0; i < count; i++) {
+        next[i].z_stamp = 0;
+        const ClientInfo *old = find_client_by_id(app, next[i].id);
+        if (old) {
+            next[i].z_stamp = old->z_stamp;
+            if (next[i].visible && old->visible &&
+                (next[i].x != old->x || next[i].y != old->y ||
+                 next[i].width != old->width || next[i].height != old->height)) {
+                geometry_changed = true;
+            }
+        }
+        if (next[i].focused && focused_index < 0)
+            focused_index = i;
+    }
+
+    /* New clients start on top of their scene layer (ipc arrays list newer
+     * entries first), then the focused client is lifted above its layer. */
+    for (int i = count - 1; i >= 0; i--) {
+        if (next[i].z_stamp == 0)
+            next[i].z_stamp = ++app->focus_clock;
+    }
+    if (focused_index >= 0) {
+        int focused_id = next[focused_index].id;
+        if (focused_id != app->last_focused_id) {
+            next[focused_index].z_stamp = ++app->focus_clock;
+            app->last_focused_id = focused_id;
+        }
+    } else {
+        app->last_focused_id = 0;
+    }
+
+    if (count > 1)
+        qsort(next, (size_t)count, sizeof(ClientInfo), client_order_cmp);
+    if (count > 0)
+        memcpy(app->clients, next, (size_t)count * sizeof(ClientInfo));
     app->client_count = count;
     app->have_clients = true;
-    app->last_clients_ns = monotonic_ns();
-    update_fullscreen(app);
-    for (int i = 0; i < app->output_count; i++) {
-        Output *o = app->outputs[i];
-        if (o->snow.count > 0) {
-            snow_set_clients(&o->snow, app->clients, app->client_count, o->name,
-                             o->logical_x, o->logical_y, o->logical_w, o->logical_h,
-                             app->cfg.rounding);
-        }
+    uint64_t now = monotonic_ns();
+    app->last_clients_ns = now;
+    if (geometry_changed) {
+        app->motion_until_ns = now + 300000000ULL;
+        if (app->next_poll_ns > now + 33000000ULL)
+            app->next_poll_ns = now + 33000000ULL;
     }
+    update_fullscreen(app);
+    drag_on_clients(app, now);
+    refresh_snow_clients(app);
 }
 
 static void watch_disconnect(App *app, uint64_t retry_delay_ns)
@@ -619,17 +759,75 @@ static void watch_read(App *app)
     }
 }
 
+#define IPC_CLIENTS_TIMEOUT_NS 400000000ULL
+#define IPC_CURSOR_TIMEOUT_NS 200000000ULL
+#define POLL_FAST_NS 33000000ULL
+#define POLL_IDLE_NS 200000000ULL
+
+static uint64_t client_poll_interval(const App *app, uint64_t now)
+{
+    if (app->drag.mouse_down || app->drag.release_pending)
+        return 16000000ULL;
+    return now < app->motion_until_ns ? POLL_FAST_NS : POLL_IDLE_NS;
+}
+
+static uint64_t cursor_poll_interval(const App *app)
+{
+    if (app->drag.mouse_down || app->drag.release_pending)
+        return 16000000ULL;
+    return 33000000ULL;
+}
+
+static void clients_req_fail(App *app, uint64_t now)
+{
+    ipc_async_close(&app->clients_req);
+    app->next_poll_ns = now + 100000000ULL;
+}
+
 static void poll_clients(App *app, uint64_t now)
 {
-    if (now < app->next_poll_ns)
+    if (now < app->next_poll_ns || app->clients_req.fd >= 0)
         return;
-    app->next_poll_ns = now + 200000000ULL;
-    if (now >= app->last_clients_ns && now - app->last_clients_ns < 180000000ULL)
+    if (!ipc_async_start(&app->clients_req, "get all-clients")) {
+        app->next_poll_ns = now + 100000000ULL;
         return;
-    ClientInfo tmp[MAX_CLIENTS];
-    int count = 0;
-    if (ipc_fetch_clients(tmp, MAX_CLIENTS, &count) == 0)
-        apply_clients(app, tmp, count);
+    }
+    app->next_poll_ns = now + client_poll_interval(app, now);
+}
+
+static void clients_req_step(App *app, short revents, uint64_t now)
+{
+    if (app->clients_req.fd < 0)
+        return;
+    if (revents & (POLLIN | POLLOUT)) {
+        int rc = ipc_async_step(&app->clients_req);
+        if (rc == 1) {
+            uint64_t req_started = app->clients_req.started_ns;
+            ClientInfo tmp[MAX_CLIENTS];
+            int count = 0;
+            if (ipc_parse_clients(app->clients_req.buf, tmp, MAX_CLIENTS, &count) == 0)
+                apply_clients(app, tmp, count);
+            ipc_async_close(&app->clients_req);
+            DragState *d = &app->drag;
+            if (d->release_pending && d->client_id > 0 &&
+                req_started >= d->release_ns + 12000000ULL) {
+                if (app->debug)
+                    fprintf(stderr, "mangosnow: drag release confirmed client %d\n",
+                            d->client_id);
+                d->release_pending = false;
+                d->client_id = 0;
+                refresh_snow_clients(app);
+            }
+            app->next_poll_ns = now + client_poll_interval(app, now);
+            return;
+        }
+        if (rc < 0) {
+            clients_req_fail(app, now);
+            return;
+        }
+    }
+    if (revents & (POLLHUP | POLLERR | POLLNVAL))
+        clients_req_fail(app, now);
 }
 
 static WlOutputGlobal *find_wl_output_by_name(App *app, const char *name)
@@ -649,6 +847,231 @@ static Output *find_output_by_name(App *app, const char *name)
             return app->outputs[i];
     }
     return NULL;
+}
+
+static void drag_try_start(App *app, uint64_t now)
+{
+    DragState *d = &app->drag;
+    if (d->started || d->gave_up)
+        return;
+
+    ClientInfo fresh[MAX_CLIENTS];
+    int n = 0;
+    if (ipc_fetch_clients(fresh, MAX_CLIENTS, &n) != 0) {
+        if (now - d->press_ns > 600000000ULL)
+            d->gave_up = true;
+        return;
+    }
+    apply_clients(app, fresh, n);
+
+    const ClientInfo *focused = NULL;
+    for (int i = 0; i < app->client_count; i++) {
+        const ClientInfo *c = &app->clients[i];
+        if (c->focused && c->visible && !c->minimized) {
+            focused = c;
+            break;
+        }
+    }
+    if (!focused) {
+        if (now - d->press_ns > 250000000ULL)
+            d->gave_up = true;
+        return;
+    }
+    if (d->press_x < (float)focused->x ||
+        d->press_x >= (float)(focused->x + focused->width) ||
+        d->press_y < (float)focused->y ||
+        d->press_y >= (float)(focused->y + focused->height)) {
+        if (now - d->press_ns > 120000000ULL)
+            d->gave_up = true;
+        return;
+    }
+
+    const ClientInfo *pre = NULL;
+    for (int i = 0; i < d->press_client_count; i++) {
+        if (d->press_clients[i].id == focused->id) {
+            pre = &d->press_clients[i];
+            break;
+        }
+    }
+    bool orig_floating = pre ? pre->floating : focused->floating;
+    int sx = pre ? pre->x : focused->x;
+    int sy = pre ? pre->y : focused->y;
+    int sw = pre ? pre->width : focused->width;
+    int sh = pre ? pre->height : focused->height;
+    if (sw <= 0 || sh <= 0) {
+        d->gave_up = true;
+        return;
+    }
+
+    int card_w = sw;
+    int card_h = sh;
+    int grab_x;
+    int grab_y;
+    if (!orig_floating) {
+        Output *o = find_output_by_name(app, focused->monitor);
+        int max_w = (o && o->logical_w > 2) ? o->logical_w / 2 : sw;
+        int max_h = (o && o->logical_h > 2) ? o->logical_h / 2 : sh;
+        if (max_w < 1)
+            max_w = 1;
+        if (max_h < 1)
+            max_h = 1;
+        double scale = 1.0;
+        if (sw > max_w)
+            scale = fmin(scale, (double)max_w / (double)sw);
+        if (sh > max_h)
+            scale = fmin(scale, (double)max_h / (double)sh);
+        card_w = (int)lround((double)sw * scale);
+        card_h = (int)lround((double)sh * scale);
+        if (card_w < 1)
+            card_w = 1;
+        if (card_h < 1)
+            card_h = 1;
+        int card_x0 = (int)lround((double)d->press_x) - card_w / 2;
+        int card_y0 = (int)lround((double)d->press_y) - card_h / 2;
+        grab_x = (int)((double)d->press_x - (double)card_x0);
+        grab_y = (int)((double)d->press_y - (double)card_y0);
+    } else {
+        grab_x = (int)((double)d->press_x - (double)sx);
+        grab_y = (int)((double)d->press_y - (double)sy);
+    }
+
+    d->client_id = focused->id;
+    d->grab_x = grab_x;
+    d->grab_y = grab_y;
+    d->card_w = card_w;
+    d->card_h = card_h;
+    d->old_x = sx;
+    d->old_y = sy;
+    d->old_w = sw;
+    d->old_h = sh;
+    d->card_x = (int)lround((double)app->cursor_x) - d->grab_x;
+    d->card_y = (int)lround((double)app->cursor_y) - d->grab_y;
+    d->started = true;
+    d->release_pending = false;
+    d->gave_up = false;
+    if (app->debug)
+        fprintf(stderr, "mangosnow: drag begin client %d %s card %d,%d %dx%d\n",
+                d->client_id, orig_floating ? "floating" : "tiled",
+                d->card_x, d->card_y, d->card_w, d->card_h);
+    refresh_snow_clients(app);
+}
+
+static void drag_on_cursor(App *app, uint64_t now)
+{
+    DragState *d = &app->drag;
+    if (d->release_pending)
+        return;
+    if (!d->mouse_down)
+        return;
+    if (d->started) {
+        int nx = (int)lround((double)app->cursor_x) - d->grab_x;
+        int ny = (int)lround((double)app->cursor_y) - d->grab_y;
+        if (nx != d->card_x || ny != d->card_y) {
+            d->card_x = nx;
+            d->card_y = ny;
+            if (app->debug)
+                fprintf(stderr, "mangosnow: drag card %d,%d\n", d->card_x, d->card_y);
+            refresh_snow_clients(app);
+        }
+        return;
+    }
+    if (d->gave_up)
+        return;
+    float dx = app->cursor_x - d->press_x;
+    float dy = app->cursor_y - d->press_y;
+    bool moved = dx <= -1.0f || dx >= 1.0f || dy <= -1.0f || dy >= 1.0f;
+    if (!moved && now - d->press_ns < 12000000ULL)
+        return;
+    drag_try_start(app, now);
+}
+
+static void drag_input_press(App *app, uint64_t now)
+{
+    DragState *d = &app->drag;
+    if (d->mouse_down)
+        return;
+    d->press_client_count = app->client_count;
+    if (d->press_client_count > 0) {
+        memcpy(d->press_clients, app->clients,
+               (size_t)d->press_client_count * sizeof(ClientInfo));
+    }
+    d->release_pending = false;
+    d->started = false;
+    d->gave_up = false;
+    d->client_id = 0;
+    d->mouse_down = false;
+    refresh_snow_clients(app);
+
+    ipc_async_close(&app->cursor_req);
+    float x = app->cursor_x;
+    float y = app->cursor_y;
+    char monitor[64];
+    copy_string(monitor, sizeof(monitor), app->cursor_monitor);
+    if (ipc_fetch_cursor(&x, &y, monitor, sizeof(monitor)) == 0)
+        apply_cursor_sample(app, now, x, y, monitor);
+    d->press_x = app->cursor_x;
+    d->press_y = app->cursor_y;
+    d->mouse_down = true;
+    d->press_ns = now;
+    app->next_cursor_ns = 0;
+    app->next_poll_ns = 0;
+    app->motion_until_ns = now + 600000000ULL;
+    if (app->debug)
+        fprintf(stderr, "mangosnow: grab press at %.1f,%.1f\n", d->press_x, d->press_y);
+}
+
+static void drag_input_release(App *app, uint64_t now)
+{
+    DragState *d = &app->drag;
+    if (!d->mouse_down)
+        return;
+    d->mouse_down = false;
+    if (d->started) {
+        d->started = false;
+        d->release_pending = true;
+        d->release_ns = now;
+        d->release_deadline_ns = now + 120000000ULL;
+        app->next_poll_ns = now + 8000000ULL;
+        app->next_cursor_ns = now + 16000000ULL;
+        app->motion_until_ns = now + 150000000ULL;
+        if (app->debug)
+            fprintf(stderr, "mangosnow: drag release pending client %d\n", d->client_id);
+    } else {
+        d->release_pending = false;
+        d->client_id = 0;
+        d->gave_up = false;
+    }
+}
+
+static void drag_on_clients(App *app, uint64_t now)
+{
+    DragState *d = &app->drag;
+    if (!d->release_pending)
+        return;
+    const ClientInfo *c = find_client_by_id(app, d->client_id);
+    if (!c) {
+        if (app->debug)
+            fprintf(stderr, "mangosnow: drag client %d gone\n", d->client_id);
+        d->release_pending = false;
+        d->client_id = 0;
+        return;
+    }
+    bool moved = c->x != d->old_x || c->y != d->old_y ||
+                 c->width != d->old_w || c->height != d->old_h;
+    bool card_match = c->x == d->card_x && c->y == d->card_y &&
+                      c->width == d->card_w && c->height == d->card_h;
+    if (moved || card_match || now >= d->release_deadline_ns) {
+        if (app->debug) {
+            fprintf(stderr,
+                    "mangosnow: drag release client %d card %d,%d %dx%d final %d,%d %dx%d\n",
+                    d->client_id, d->card_x, d->card_y, d->card_w, d->card_h,
+                    c->x, c->y, c->width, c->height);
+        }
+        d->release_pending = false;
+        d->client_id = 0;
+        return;
+    }
+    app->motion_until_ns = now + 150000000ULL;
 }
 
 int wayland_reconcile_outputs(App *app)
@@ -728,16 +1151,8 @@ int wayland_reconcile_outputs(App *app)
         }
     }
     update_fullscreen(app);
-    if (app->have_clients) {
-        for (int i = 0; i < app->output_count; i++) {
-            Output *o = app->outputs[i];
-            if (o->snow.count > 0) {
-                snow_set_clients(&o->snow, app->clients, app->client_count, o->name,
-                                 o->logical_x, o->logical_y, o->logical_w, o->logical_h,
-                                 app->cfg.rounding);
-            }
-        }
-    }
+    if (app->have_clients)
+        refresh_snow_clients(app);
     return 0;
 }
 
@@ -886,6 +1301,8 @@ static const struct wl_registry_listener registry_listener = {
 
 int wayland_init(App *app)
 {
+    ipc_async_init(&app->clients_req);
+    ipc_async_init(&app->cursor_req);
     app->gbm_fd = -1;
     app->display = wl_display_connect(NULL);
     if (!app->display) {
@@ -928,11 +1345,10 @@ int wayland_init(App *app)
             fprintf(stderr, "mangosnow: GBM unavailable, falling back to wl_shm\n");
     }
 
+    ClientInfo initial[MAX_CLIENTS];
     int client_count = 0;
-    if (ipc_fetch_clients(app->clients, MAX_CLIENTS, &client_count) == 0) {
-        app->client_count = client_count;
-        app->have_clients = true;
-    }
+    if (ipc_fetch_clients(initial, MAX_CLIENTS, &client_count) == 0)
+        apply_clients(app, initial, client_count);
     return 0;
 }
 
@@ -1052,22 +1468,41 @@ static int compute_timeout_ms(App *app, uint64_t now)
         if (best < 0 || delay < best)
             best = delay;
     }
-    if (!active_any) {
+    if (!active_any && app->clients_req.fd < 0 && app->cursor_req.fd < 0) {
         /* Fullscreen or no snow: rely only on Wayland/IPC events, no timers. */
         return -1;
     }
-    uint64_t poll_due = app->next_poll_ns;
-    uint64_t watch_due = app->last_clients_ns + 200000000ULL;
-    if (watch_due > poll_due)
-        poll_due = watch_due;
-    if (app->next_cursor_ns > 0 && app->next_cursor_ns < poll_due)
-        poll_due = app->next_cursor_ns;
-    if (app->next_monitor_ns > 0 && app->next_monitor_ns < poll_due)
-        poll_due = app->next_monitor_ns;
-    int64_t poll_delay = timeout_delay_ms(poll_due, now);
-    if (best < 0 || poll_delay < best)
-        best = poll_delay;
-    if (app->watch_fd < 0) {
+    if (app->clients_req.fd >= 0) {
+        int64_t delay = timeout_delay_ms(app->clients_req.started_ns +
+                                             IPC_CLIENTS_TIMEOUT_NS, now);
+        if (best < 0 || delay < best)
+            best = delay;
+    } else if (active_any) {
+        int64_t delay = timeout_delay_ms(app->next_poll_ns, now);
+        if (best < 0 || delay < best)
+            best = delay;
+    }
+    if (app->cursor_req.fd >= 0) {
+        int64_t delay = timeout_delay_ms(app->cursor_req.started_ns +
+                                             IPC_CURSOR_TIMEOUT_NS, now);
+        if (best < 0 || delay < best)
+            best = delay;
+    } else if (active_any && app->next_cursor_ns > 0) {
+        int64_t delay = timeout_delay_ms(app->next_cursor_ns, now);
+        if (best < 0 || delay < best)
+            best = delay;
+    }
+    if (active_any && app->next_monitor_ns > 0) {
+        int64_t delay = timeout_delay_ms(app->next_monitor_ns, now);
+        if (best < 0 || delay < best)
+            best = delay;
+    }
+    if (active_any && app->next_input_scan_ns > 0) {
+        int64_t delay = timeout_delay_ms(app->next_input_scan_ns, now);
+        if (best < 0 || delay < best)
+            best = delay;
+    }
+    if (active_any && app->watch_fd < 0) {
         int64_t retry_delay = timeout_delay_ms(app->next_watch_retry_ns, now);
         if (best < 0 || retry_delay < best)
             best = retry_delay;
@@ -1077,26 +1512,26 @@ static int compute_timeout_ms(App *app, uint64_t now)
     return (int)best;
 }
 
-static void poll_cursor(App *app, uint64_t now)
+static void cursor_req_fail(App *app, uint64_t now)
 {
-    app->next_cursor_ns = now + 33000000ULL;
-    float x = 0.0f;
-    float y = 0.0f;
-    char monitor[64];
-    monitor[0] = '\0';
-    if (ipc_fetch_cursor(&x, &y, monitor, sizeof(monitor)) != 0) {
-        if (app->cursor_last_ns && now - app->cursor_last_ns > 1000000000ULL)
-            app->cursor_valid = false;
-        return;
-    }
+    ipc_async_close(&app->cursor_req);
+    if (app->cursor_last_ns && now - app->cursor_last_ns > 1000000000ULL)
+        app->cursor_valid = false;
+    app->next_cursor_ns = now + 100000000ULL;
+}
+
+static void apply_cursor_sample(App *app, uint64_t now, float x, float y, const char *monitor)
+{
+    float dx = x - app->cursor_x;
+    float dy = y - app->cursor_y;
+    if (app->cursor_valid && dx * dx + dy * dy > 1.0f)
+        app->motion_until_ns = now + 250000000ULL;
     bool had = app->cursor_valid && app->cursor_last_ns > 0 &&
                now - app->cursor_last_ns <= 250000000ULL;
     if (had) {
         double dt = (double)(now - app->cursor_last_ns) / 1e9;
         if (dt < 0.001)
             dt = 0.001;
-        float dx = x - app->cursor_x;
-        float dy = y - app->cursor_y;
         float nvx = 0.0f;
         float nvy = 0.0f;
         if (dx * dx + dy * dy < 3000.0f * 3000.0f) {
@@ -1122,6 +1557,58 @@ static void poll_cursor(App *app, uint64_t now)
     copy_string(app->cursor_monitor, sizeof(app->cursor_monitor), monitor);
     app->cursor_valid = true;
     app->cursor_last_ns = now;
+    drag_on_cursor(app, now);
+}
+
+static void poll_cursor(App *app, uint64_t now)
+{
+    if (now < app->next_cursor_ns || app->cursor_req.fd >= 0)
+        return;
+    if (!ipc_async_start(&app->cursor_req, "get cursorpos")) {
+        app->next_cursor_ns = now + 100000000ULL;
+        return;
+    }
+    app->next_cursor_ns = now + cursor_poll_interval(app);
+}
+
+static void cursor_req_step(App *app, short revents, uint64_t now)
+{
+    if (app->cursor_req.fd < 0)
+        return;
+    if (revents & (POLLIN | POLLOUT)) {
+        int rc = ipc_async_step(&app->cursor_req);
+        if (rc == 1) {
+            float x = 0.0f;
+            float y = 0.0f;
+            char monitor[64];
+            monitor[0] = '\0';
+            if (ipc_parse_cursor(app->cursor_req.buf, &x, &y, monitor, sizeof(monitor)) == 0) {
+                apply_cursor_sample(app, now, x, y, monitor);
+            } else {
+                cursor_req_fail(app, now);
+                return;
+            }
+            ipc_async_close(&app->cursor_req);
+            app->next_cursor_ns = now + cursor_poll_interval(app);
+            return;
+        }
+        if (rc < 0) {
+            cursor_req_fail(app, now);
+            return;
+        }
+    }
+    if (revents & (POLLHUP | POLLERR | POLLNVAL))
+        cursor_req_fail(app, now);
+}
+
+static void check_ipc_timeouts(App *app, uint64_t now)
+{
+    if (app->clients_req.fd >= 0 &&
+        now - app->clients_req.started_ns >= IPC_CLIENTS_TIMEOUT_NS)
+        clients_req_fail(app, now);
+    if (app->cursor_req.fd >= 0 &&
+        now - app->cursor_req.started_ns >= IPC_CURSOR_TIMEOUT_NS)
+        cursor_req_fail(app, now);
 }
 
 void wayland_run(App *app)
@@ -1133,6 +1620,7 @@ void wayland_run(App *app)
     app->next_poll_ns = start + 200000000ULL;
     app->next_cursor_ns = start;
     app->next_monitor_ns = start + 2000000000ULL;
+    app->next_input_scan_ns = start;
     app->cursor_last_ns = 0;
     watch_connect(app);
 
@@ -1148,16 +1636,22 @@ void wayland_run(App *app)
         }
 
         uint64_t now = monotonic_ns();
+        check_ipc_timeouts(app, now);
         bool active_any = any_output_active(app);
         if (active_any) {
             if (app->watch_fd < 0 && now >= app->next_watch_retry_ns)
                 watch_connect(app);
+            if (now >= app->next_input_scan_ns)
+                input_scan(app, now);
             poll_clients(app, now);
-            if (now >= app->next_cursor_ns)
-                poll_cursor(app, now);
+            poll_cursor(app, now);
             if (now >= app->next_monitor_ns) {
-                app->next_monitor_ns = now + 2000000000ULL;
-                (void)wayland_reconcile_outputs(app);
+                if (now < app->motion_until_ns) {
+                    app->next_monitor_ns = now + 200000000ULL;
+                } else {
+                    app->next_monitor_ns = now + 2000000000ULL;
+                    (void)wayland_reconcile_outputs(app);
+                }
             }
         }
         for (int i = 0; i < app->output_count; i++)
@@ -1178,14 +1672,50 @@ void wayland_run(App *app)
             break;
         }
 
-        struct pollfd pfds[2] = {
-            {.fd = wl_display_get_fd(app->display), .events = POLLIN},
-            {.fd = -1, .events = POLLIN},
-        };
+        struct pollfd pfds[8 + MAX_INPUT_DEVICES];
+        memset(pfds, 0, sizeof(pfds));
+        pfds[0].fd = wl_display_get_fd(app->display);
+        pfds[0].events = POLLIN;
         nfds_t nfds = 1;
+        int watch_slot = -1;
+        int clients_slot = -1;
+        int cursor_slot = -1;
+        int input_slot = -1;
+        int input_count = 0;
+        int input_fds[MAX_INPUT_DEVICES];
         if (app->watch_fd >= 0) {
-            pfds[1].fd = app->watch_fd;
-            nfds = 2;
+            watch_slot = (int)nfds;
+            pfds[nfds].fd = app->watch_fd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+        if (app->clients_req.fd >= 0) {
+            clients_slot = (int)nfds;
+            pfds[nfds].fd = app->clients_req.fd;
+            pfds[nfds].events = ipc_async_events(&app->clients_req);
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+        if (app->cursor_req.fd >= 0) {
+            cursor_slot = (int)nfds;
+            pfds[nfds].fd = app->cursor_req.fd;
+            pfds[nfds].events = ipc_async_events(&app->cursor_req);
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+        if (app->input_dev_count > 0) {
+            input_slot = (int)nfds;
+            for (int i = 0; i < app->input_dev_count; i++) {
+                int fd = app->input_devs[i].fd;
+                if (fd < 0)
+                    continue;
+                pfds[nfds].fd = fd;
+                pfds[nfds].events = POLLIN;
+                pfds[nfds].revents = 0;
+                input_fds[input_count++] = fd;
+                nfds++;
+            }
         }
         now = monotonic_ns();
         int timeout = compute_timeout_ms(app, now);
@@ -1204,12 +1734,35 @@ void wayland_run(App *app)
         } else {
             wl_display_cancel_read(app->display);
         }
-        if (rc > 0 && nfds == 2) {
-            short wrev = pfds[1].revents;
-            if (wrev & POLLIN)
-                watch_read(app);
-            if (app->watch_fd >= 0 && (wrev & (POLLHUP | POLLERR | POLLNVAL)))
-                watch_disconnect(app, 2000000000ULL);
+        if (rc > 0) {
+            uint64_t ev_now = monotonic_ns();
+            if (input_slot >= 0) {
+                for (int k = 0; k < input_count; k++) {
+                    short irev = pfds[input_slot + k].revents;
+                    if (!irev)
+                        continue;
+                    int idx = input_find_fd(app, input_fds[k]);
+                    if (idx < 0)
+                        continue;
+                    int ievents = input_read_device(app, idx);
+                    if (ievents & INPUT_EVENT_DRAG_PRESS)
+                        drag_input_press(app, ev_now);
+                    if (ievents & INPUT_EVENT_DRAG_RELEASE)
+                        drag_input_release(app, ev_now);
+                }
+            }
+            ev_now = monotonic_ns();
+            if (watch_slot >= 0) {
+                short wrev = pfds[watch_slot].revents;
+                if (wrev & POLLIN)
+                    watch_read(app);
+                if (app->watch_fd >= 0 && (wrev & (POLLHUP | POLLERR | POLLNVAL)))
+                    watch_disconnect(app, 2000000000ULL);
+            }
+            if (clients_slot >= 0)
+                clients_req_step(app, pfds[clients_slot].revents, ev_now);
+            if (cursor_slot >= 0)
+                cursor_req_step(app, pfds[cursor_slot].revents, ev_now);
         }
         if (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL))
             break;
@@ -1218,6 +1771,9 @@ void wayland_run(App *app)
 
 void wayland_shutdown(App *app)
 {
+    input_close(app);
+    ipc_async_close(&app->clients_req);
+    ipc_async_close(&app->cursor_req);
     if (app->watch_fd >= 0 || app->watch_buf)
         watch_disconnect(app, 0);
 

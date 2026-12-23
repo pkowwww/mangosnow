@@ -565,10 +565,25 @@ void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
     if (scene->count <= 0 || logical_w <= 0 || logical_h <= 0)
         return;
 
-    float ground_s[1] = {0.0f};
-    float ground_e[1] = {(float)logical_w};
+    float ground_s[PILE_SEGMENTS_MAX] = {0.0f};
+    float ground_e[PILE_SEGMENTS_MAX] = {(float)logical_w};
+    int ground_count = 1;
+    for (int i = 0; i < count && ground_count > 0; i++) {
+        const ClientInfo *c = &clients[i];
+        if (!c->visible || c->minimized)
+            continue;
+        if (strcmp(c->monitor, monitor) != 0)
+            continue;
+        float top = (float)(c->y - origin_y);
+        float bottom = top + (float)c->height;
+        if (bottom <= (float)logical_h - PILE_HEIGHT * 1.5f || top >= (float)logical_h)
+            continue;
+        float cut_s = (float)(c->x - origin_x);
+        float cut_e = cut_s + (float)c->width;
+        ground_count = cut_segments(ground_s, ground_e, ground_count, cut_s, cut_e);
+    }
     place_pile(scene, 0, 0.0f, (float)logical_h, (float)logical_w, PILE_HEIGHT * 1.5f,
-               ground_s, ground_e, 1);
+               ground_s, ground_e, ground_count);
 
     int seen[MAX_PILES];
     int seen_count = 0;
@@ -601,11 +616,15 @@ void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
 
         for (int j = i + 1; j < count && seg_count > 0; j++) {
             const ClientInfo *o = &clients[j];
-            if (o->id == c->id || !o->visible || o->minimized || o->fullscreen)
+            if (o->id == c->id || !o->visible || o->minimized)
                 continue;
             if (strcmp(o->monitor, monitor) != 0)
                 continue;
-            if (o->y >= c->y - 1 || o->y + o->height <= c->y - 1)
+            float band_top = local_y - PILE_HEIGHT;
+            float band_bottom = local_y + 1.0f;
+            float o_top = (float)(o->y - origin_y);
+            float o_bottom = o_top + (float)o->height;
+            if (o_bottom <= band_top || o_top >= band_bottom)
                 continue;
             float cut_s = (float)(o->x - origin_x);
             float cut_e = (float)(o->x + o->width - origin_x);

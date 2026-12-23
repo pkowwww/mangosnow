@@ -61,6 +61,7 @@ sources = [
   'src/main.c',
   'src/config.c',
   'src/ipc.c',
+  'src/input.c',
   'src/snow.c',
   'src/sprites.c',
   'src/render.c',
