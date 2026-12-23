@@ -13,7 +13,7 @@ void config_defaults(Config *cfg)
 {
     cfg->count = 300;
     cfg->wind = 12.0f;
-    cfg->fps = 30;
+    cfg->fps = 60;
     cfg->melt = 300.0f;
     cfg->layer = SNOW_LAYER_OVERLAY;
     cfg->rounding = 0.0f;
@@ -157,7 +157,11 @@ bool config_load(Config *cfg, const char *path, bool explicit_path)
         }
         *eq = '\0';
         char *key = trim(text);
-        char *value = trim(eq + 1);
+        char *value = eq + 1;
+        char *comment = strpbrk(value, "#;");
+        if (comment)
+            *comment = '\0';
+        value = trim(value);
         if (*key == '\0' || *value == '\0') {
             fprintf(stderr, "mangosnow: %s:%d: empty key or value\n", path, line);
             continue;
