@@ -53,7 +53,7 @@ int main(int argc, char **argv)
             print_usage(stdout, argv[0]);
             return 0;
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
-            printf("mangosnow 0.1.0\n");
+            printf("mangosnow %s\n", VERSION);
             return 0;
         } else {
             fprintf(stderr, "mangosnow: unknown option '%s'\n", argv[i]);
