@@ -39,7 +39,7 @@ rounding = 0     # window corner radius
 
 ## releases
 
-every push to main is built on [github actions](https://github.com/Pivozavr7/mangosnow/actions). bump `version` in `meson.build` and push — a release with the linux binary shows up automatically on the [releases](https://github.com/Pivozavr7/mangosnow/releases) page.
+every push to main is built on [github actions](https://github.com/pkowwww/mangosnow/actions). bump `version` in `meson.build` and push — a release with the linux binary shows up automatically on the [releases](https://github.com/pkowwww/mangosnow/releases) page.
 
 ## special thanks
 
