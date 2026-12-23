@@ -18,6 +18,7 @@ add_project_arguments(cc.get_supported_arguments([
   '-Wno-unused-parameter',
 ]), language : 'c')
 add_project_arguments('-D_GNU_SOURCE', language : 'c')
+add_project_arguments('-DVERSION="@0@"'.format(meson.project_version()), language : 'c')
 
 wayland_client = dependency('wayland-client')
 wayland_protocols = dependency('wayland-protocols')
