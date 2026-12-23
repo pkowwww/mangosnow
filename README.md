@@ -37,6 +37,10 @@ layer = overlay  # background | bottom | top | overlay
 rounding = 0     # window corner radius
 ```
 
+## special thanks
+
+- [hyprsnow](https://github.com/spinualexandru/hyprsnow) — the original idea, this project is a port of it to c/mango
+
 ## license
 
 mit
