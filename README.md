@@ -1,32 +1,32 @@
 # mangosnow
 
-A snow overlay for the [mango](https://github.com/mangowm/mango) compositor, written in C.
-Snowflakes drift down across your screen, get pushed around by the wind and pile up on windows and the ground.
+a snow overlay for the [mango](https://github.com/mangowm/mango) compositor, written in c.
+snowflakes drift down across your screen, get pushed around by the wind and pile up on windows and the ground.
 
-## Build
+## build
 
-Requires meson, ninja, wayland, wayland-protocols, libcjson, gbm (mesa) and libdrm.
+requires meson, ninja, wayland, wayland-protocols, libcjson, gbm (mesa) and libdrm.
 
 ```bash
 meson setup build
-meson compile -C build
+ninja -C build
 ```
 
-The binary is `build/mangosnow`. Install it with `meson install -C build`.
+the binary is `build/mangosnow`. install it with `ninja -C build install`.
 
-## Usage
+## usage
 
-Run it inside a mango session:
+run it inside a mango session:
 
 ```bash
 mangosnow
 ```
 
-Flags: `--config PATH`, `--debug`, `-h`, `-v`.
+flags: `--config path`, `--debug`, `-h`, `-v`.
 
-## Configuration
+## configuration
 
-Reads `~/.config/mangosnow/config` (or `$XDG_CONFIG_HOME/mangosnow/config`) with `key = value` lines:
+reads `~/.config/mangosnow/config` with `key = value` lines:
 
 ```ini
 count = 300      # number of snowflakes
@@ -37,6 +37,6 @@ layer = overlay  # background | bottom | top | overlay
 rounding = 0     # window corner radius
 ```
 
-## License
+## license
 
-MIT
+mit
