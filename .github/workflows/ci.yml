@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build libwayland-dev wayland-protocols libcjson-dev libdrm-dev libgbm-dev
+
+      - name: build
+        run: |
+          meson setup build
+          ninja -C build
+
+      - name: check version
+        run: ./build/mangosnow --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mangosnow
+          path: build/mangosnow
