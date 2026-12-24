@@ -1907,7 +1907,7 @@ void wayland_shutdown(App *app)
         app->dmabuf = NULL;
     }
     if (app->fs_mgr)
-        wp_fractional_scale_v1_destroy(app->fs_mgr);
+        wp_fractional_scale_manager_v1_destroy(app->fs_mgr);
     if (app->viewporter)
         wp_viewporter_destroy(app->viewporter);
     if (app->layer_shell)
