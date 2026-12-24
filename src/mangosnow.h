@@ -372,6 +372,7 @@ typedef struct {
 struct App {
     Config cfg;
     BarConfig bar_cfg;
+    char config_path[1024];
     bool debug;
     Sprites sprites;
 
@@ -432,6 +433,7 @@ struct App {
     bool running;
     bool need_reconcile;
     volatile sig_atomic_t stop;
+    volatile sig_atomic_t reload;
 };
 
 /* config.c */
@@ -462,6 +464,7 @@ int ipc_async_step(IpcAsync *req);
 void snow_init(SnowScene *scene, int width, int height, int count, uint64_t seed);
 void snow_free(SnowScene *scene);
 void snow_resize(SnowScene *scene, int width, int height);
+void snow_set_count(SnowScene *scene, int count);
 void snow_step(SnowScene *scene, const Config *cfg, float dt, double time);
 void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
                       const char *monitor, int origin_x, int origin_y, int logical_w,
@@ -496,5 +499,8 @@ int wayland_init(App *app);
 int wayland_reconcile_outputs(App *app);
 void wayland_run(App *app);
 void wayland_shutdown(App *app);
+
+/* main.c */
+void app_reload_config(App *app);
 
 #endif
