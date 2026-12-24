@@ -1721,6 +1721,8 @@ void wayland_run(App *app)
                 app->running = false;
         }
 
+        app_reload_config(app);
+
         uint64_t now = monotonic_ns();
         check_ipc_timeouts(app, now);
         bool active_any = any_output_active(app);
