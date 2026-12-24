@@ -1907,4 +1907,19 @@ void wayland_shutdown(App *app)
         app->dmabuf = NULL;
     }
     if (app->fs_mgr)
-        wp_fractional_scale_v1_destroy... 
+        wp_fractional_scale_v1_destroy(app->fs_mgr);
+    if (app->viewporter)
+        wp_viewporter_destroy(app->viewporter);
+    if (app->layer_shell)
+        zwlr_layer_shell_v1_destroy(app->layer_shell);
+    if (app->shm)
+        wl_shm_destroy(app->shm);
+    if (app->compositor)
+        wl_compositor_destroy(app->compositor);
+    if (app->registry)
+        wl_registry_destroy(app->registry);
+    if (app->display) {
+        wl_display_flush(app->display);
+        wl_display_disconnect(app->display);
+    }
+}
