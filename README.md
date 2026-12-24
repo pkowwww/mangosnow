@@ -39,6 +39,16 @@ layer = overlay  # background | bottom | top | overlay
 rounding = 0     # window corner radius
 ```
 
+## reload
+
+send `SIGHUP` to re-read the config file without restarting:
+
+```bash
+kill -HUP $(pidof mangosnow)
+```
+
+`count`, `wind`, `fps`, `melt`, `rounding` and `snowmen` apply immediately — snow piles and snowmen are kept. changing `layer` still needs a restart.
+
 ## releases
 
 every push to main is built on [github actions](https://github.com/pkowwww/mangosnow/actions). bump `version` in `meson.build` and push — a release with the linux binary shows up automatically on the [releases](https://github.com/pkowwww/mangosnow/releases) page.
