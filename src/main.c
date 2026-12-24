@@ -106,7 +106,7 @@ static const struct {
     { "--snowmen", "snowmen" },
 };
 
-#define SUGAR_BUF_LEN 64
+#define SUGAR_BUF_LEN 256
 
 #define MAX_OVERRIDES MAX_CONFIG_OVERRIDES
 
@@ -184,8 +184,12 @@ int main(int argc, char **argv)
                     fprintf(stderr, "mangosnow: too many value options (max %d)\n", MAX_OVERRIDES);
                     return 2;
                 }
-                snprintf(sugar_bufs[sugar_count], SUGAR_BUF_LEN, "%s=%s",
-                         cli_flags[k].key, value);
+                int n = snprintf(sugar_bufs[sugar_count], SUGAR_BUF_LEN, "%s=%s",
+                                 cli_flags[k].key, value);
+                if (n < 0 || (size_t)n >= SUGAR_BUF_LEN) {
+                    fprintf(stderr, "mangosnow: %s: value too long\n", flag);
+                    return 2;
+                }
                 override_from[override_count] = flag;
                 overrides[override_count++] = sugar_bufs[sugar_count++];
                 matched = true;
