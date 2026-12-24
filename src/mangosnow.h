@@ -439,6 +439,8 @@ void config_defaults(Config *cfg);
 bool config_load(Config *cfg, const char *path, bool explicit_path);
 const char *config_default_path(void);
 bool bar_config_load(BarConfig *bar);
+bool config_apply_override(Config *cfg, const char *pair);
+void config_print(const Config *cfg);
 
 /* ipc.c */
 int ipc_connect(void);
