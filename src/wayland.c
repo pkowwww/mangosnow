@@ -820,9 +820,10 @@ static uint64_t client_poll_interval(const App *app, uint64_t now)
     return now < app->motion_until_ns ? POLL_FAST_NS : POLL_IDLE_NS;
 }
 
-static uint64_t cursor_poll_interval(const App *app)
+static uint64_t cursor_poll_interval(const App *app, uint64_t now)
 {
-    if (app->drag.mouse_down || app->drag.release_pending)
+    if (app->drag.mouse_down || app->drag.release_pending ||
+        (app->input_left_down && !app->input_meta_down) || now < app->motion_until_ns)
         return 16000000ULL;
     return 33000000ULL;
 }
@@ -1034,6 +1035,27 @@ static void drag_on_cursor(App *app, uint64_t now)
     drag_try_start(app, now);
 }
 
+static void refresh_cursor_now(App *app, uint64_t now)
+{
+    ipc_async_close(&app->cursor_req);
+    float x = app->cursor_x;
+    float y = app->cursor_y;
+    char monitor[64];
+    copy_string(monitor, sizeof(monitor), app->cursor_monitor);
+    if (ipc_fetch_cursor(&x, &y, monitor, sizeof(monitor)) == 0)
+        apply_cursor_sample(app, now, x, y, monitor);
+    app->next_cursor_ns = 0;
+    app->motion_until_ns = now + 600000000ULL;
+}
+
+static void pointer_input_press(App *app, uint64_t now)
+{
+    if (app->input_meta_down)
+        return;
+    refresh_cursor_now(app, now);
+    app->next_poll_ns = 0;
+}
+
 static void drag_input_press(App *app, uint64_t now)
 {
     DragState *d = &app->drag;
@@ -1051,20 +1073,12 @@ static void drag_input_press(App *app, uint64_t now)
     d->mouse_down = false;
     refresh_snow_clients(app);
 
-    ipc_async_close(&app->cursor_req);
-    float x = app->cursor_x;
-    float y = app->cursor_y;
-    char monitor[64];
-    copy_string(monitor, sizeof(monitor), app->cursor_monitor);
-    if (ipc_fetch_cursor(&x, &y, monitor, sizeof(monitor)) == 0)
-        apply_cursor_sample(app, now, x, y, monitor);
+    refresh_cursor_now(app, now);
     d->press_x = app->cursor_x;
     d->press_y = app->cursor_y;
     d->mouse_down = true;
     d->press_ns = now;
-    app->next_cursor_ns = 0;
     app->next_poll_ns = 0;
-    app->motion_until_ns = now + 600000000ULL;
     if (app->debug)
         fprintf(stderr, "mangosnow: grab press at %.1f,%.1f\n", d->press_x, d->press_y);
 }
@@ -1469,6 +1483,7 @@ static void output_tick(App *app, Output *o, uint64_t now)
     } else {
         snow_set_cursor(&o->snow, false, 0.0f, 0.0f, 0.0f, 0.0f);
     }
+    snow_set_pointer(&o->snow, app->input_left_down, app->input_meta_down);
 
     uint64_t fps = app->cfg.fps > 0 ? (uint64_t)app->cfg.fps : 60u;
     uint64_t period = 1000000000ULL / fps;
@@ -1639,7 +1654,7 @@ static void poll_cursor(App *app, uint64_t now)
         app->next_cursor_ns = now + 100000000ULL;
         return;
     }
-    app->next_cursor_ns = now + cursor_poll_interval(app);
+    app->next_cursor_ns = now + cursor_poll_interval(app, now);
 }
 
 static void cursor_req_step(App *app, short revents, uint64_t now)
@@ -1660,7 +1675,7 @@ static void cursor_req_step(App *app, short revents, uint64_t now)
                 return;
             }
             ipc_async_close(&app->cursor_req);
-            app->next_cursor_ns = now + cursor_poll_interval(app);
+            app->next_cursor_ns = now + cursor_poll_interval(app, now);
             return;
         }
         if (rc < 0) {
@@ -1816,6 +1831,8 @@ void wayland_run(App *app)
                     if (idx < 0)
                         continue;
                     int ievents = input_read_device(app, idx);
+                    if (ievents & INPUT_EVENT_POINTER_PRESS)
+                        pointer_input_press(app, ev_now);
                     if (ievents & INPUT_EVENT_DRAG_PRESS)
                         drag_input_press(app, ev_now);
                     if (ievents & INPUT_EVENT_DRAG_RELEASE)

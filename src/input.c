@@ -41,10 +41,15 @@ static int input_recompute(App *app)
     }
 
     int events = 0;
-    if (left && !app->input_left_down && meta)
-        events |= INPUT_EVENT_DRAG_PRESS;
-    if (!left && app->input_left_down)
+    if (left && !app->input_left_down) {
+        events |= INPUT_EVENT_POINTER_PRESS;
+        if (meta)
+            events |= INPUT_EVENT_DRAG_PRESS;
+    }
+    if (!left && app->input_left_down) {
+        events |= INPUT_EVENT_POINTER_RELEASE;
         events |= INPUT_EVENT_DRAG_RELEASE;
+    }
     app->input_left_down = left;
     app->input_meta_down = meta;
     return events;

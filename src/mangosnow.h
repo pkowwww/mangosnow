@@ -108,6 +108,8 @@ typedef struct {
 #define INPUT_KEY_WORDS 12
 #define INPUT_EVENT_DRAG_PRESS 1
 #define INPUT_EVENT_DRAG_RELEASE 2
+#define INPUT_EVENT_POINTER_PRESS 4
+#define INPUT_EVENT_POINTER_RELEASE 8
 
 typedef struct {
     int fd;
@@ -258,9 +260,11 @@ typedef struct {
     float r;
     float prev_r;
     float vx;
+    float vy;
     float angle;
     float prev_angle;
     float kick_cd;
+    bool airborne;
     uint64_t formed_order;
     int dmg_x0;
     int dmg_y0;
@@ -288,6 +292,12 @@ typedef struct {
     bool balls_started;
     float ball_spawn_timer;
     uint64_t snowman_seq;
+    int held_ball;
+    float held_grab_dx;
+    float held_grab_dy;
+    bool pointer_down;
+    bool pointer_meta;
+    bool pointer_suppressed;
     bool cursor_valid;
     float cursor_x;
     float cursor_y;
@@ -461,6 +471,7 @@ void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
 float snow_pile_height_at(const Pile *pile, float x);
 bool snow_pile_open_at(const Pile *pile, float x);
 void snow_set_cursor(SnowScene *scene, bool valid, float x, float y, float vx, float vy);
+void snow_set_pointer(SnowScene *scene, bool down, bool meta);
 
 /* sprites.c */
 bool sprites_init(Sprites *sprites);
