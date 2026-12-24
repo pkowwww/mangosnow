@@ -71,6 +71,12 @@ sources = [
   'src/sprites.c',
   'src/render.c',
   'src/wayland.c',
+  'src/wayland_buffer.c',
+  'src/wayland_output.c',
+  'src/wayland_clients.c',
+  'src/wayland_pointer.c',
+  'src/wayland_loop.c',
+  'src/wayland_registry.c',
 ] + protocol_sources
 
 executable('mangosnow', sources,
