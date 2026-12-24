@@ -293,6 +293,37 @@ int ipc_fetch_cursor(float *x, float *y, char *monitor, size_t monitor_cap)
     return rc;
 }
 
+int ipc_fetch_layer_present(const char *monitor, const char *name, bool *present)
+{
+    *present = false;
+    char *line = ipc_request("get all-layers", 120);
+    if (!line)
+        return -1;
+    cJSON *root = cJSON_Parse(line);
+    free(line);
+    if (!root)
+        return -1;
+    const cJSON *layers = cJSON_GetObjectItemCaseSensitive(root, "layers");
+    if (!cJSON_IsArray(layers)) {
+        cJSON_Delete(root);
+        return -1;
+    }
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, layers) {
+        const cJSON *jm = cJSON_GetObjectItemCaseSensitive(item, "monitor");
+        const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+        if (cJSON_IsString(jm) && jm->valuestring &&
+            cJSON_IsString(jn) && jn->valuestring &&
+            strcmp(jm->valuestring, monitor) == 0 &&
+            strcmp(jn->valuestring, name) == 0) {
+            *present = true;
+            break;
+        }
+    }
+    cJSON_Delete(root);
+    return 0;
+}
+
 int ipc_watch_connect(void)
 {
     int fd = ipc_connect();

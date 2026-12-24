@@ -25,7 +25,7 @@ static void print_usage(FILE *out, const char *argv0)
             "  -h, --help      Show this help\n"
             "  -v, --version   Show version\n"
             "\n"
-            "Configuration keys: count, wind, fps, melt, layer, rounding.\n"
+            "Configuration keys: count, wind, fps, melt, layer, rounding, snowmen.\n"
             "Default file: ~/.config/mangosnow/config\n",
             argv0);
 }
@@ -71,6 +71,7 @@ int main(int argc, char **argv)
         config_path = config_default_path();
     if (!config_load(&app.cfg, config_path, explicit_config))
         return 1;
+    (void)bar_config_load(&app.bar_cfg);
 
     render_init();
     if (!sprites_init(&app.sprites)) {
