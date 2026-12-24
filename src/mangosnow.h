@@ -13,9 +13,6 @@
 #define MAX_DEBRIS 192
 #define MAX_PILES 64
 #define PILE_DAMAGE_MAX 64
-#define DAMAGE_COLS 5
-#define DAMAGE_ROWS 4
-#define DAMAGE_CELLS (DAMAGE_COLS * DAMAGE_ROWS)
 #define FIXED_DT (1.0 / 120.0)
 
 struct wl_display;
@@ -84,6 +81,7 @@ typedef struct {
 } ClientInfo;
 
 #define MAX_INPUT_DEVICES 32
+#define MAX_INPUT_SEEN 128
 #define INPUT_KEY_WORDS 12
 #define INPUT_EVENT_DRAG_PRESS 1
 #define INPUT_EVENT_DRAG_RELEASE 2
@@ -93,6 +91,14 @@ typedef struct {
     char path[64];
     uint64_t keys[INPUT_KEY_WORDS];
 } InputDevice;
+
+typedef struct {
+    char path[64];
+    uint64_t dev;
+    uint64_t ino;
+    uint64_t rdev;
+    uint64_t ctime;
+} InputSeen;
 
 typedef struct {
     bool mouse_down;
@@ -137,13 +143,6 @@ typedef struct {
     int x1;
     int y1;
 } Rect;
-
-typedef struct {
-    Rect rect;
-    Rect cell;
-    bool valid;
-    bool active;
-} DamageCell;
 
 typedef struct {
     struct wl_buffer *wl;
@@ -291,10 +290,10 @@ struct Output {
     SnowScene snow;
 
     Rect *cur_boxes;
+    Rect *last_boxes;
+    Rect *damage_rects;
+    int damage_capacity;
     const Sprite **cur_sprites;
-
-    DamageCell cells[DAMAGE_CELLS];
-    bool cells_init;
     float render_alpha;
 };
 
@@ -359,6 +358,8 @@ struct App {
 
     InputDevice input_devs[MAX_INPUT_DEVICES];
     int input_dev_count;
+    InputSeen input_seen[MAX_INPUT_SEEN];
+    int input_seen_count;
     uint64_t next_input_scan_ns;
     bool input_left_down;
     bool input_meta_down;

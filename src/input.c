@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 _Static_assert(KEY_MAX < INPUT_KEY_WORDS * 64, "input key bitmap is too small");
@@ -155,6 +156,15 @@ static bool input_open_device(App *app, const char *path)
     return true;
 }
 
+static int seen_find(const InputSeen *seen, int count, const char *path)
+{
+    for (int i = 0; i < count; i++) {
+        if (strcmp(seen[i].path, path) == 0)
+            return i;
+    }
+    return -1;
+}
+
 void input_scan(App *app, uint64_t now)
 {
     app->next_input_scan_ns = now + 5000000000ULL;
@@ -166,7 +176,12 @@ void input_scan(App *app, uint64_t now)
         }
         return;
     }
+    InputSeen fresh[MAX_INPUT_SEEN];
+    int fresh_count = 0;
     struct dirent *ent;
+    /* Opening every evdev node on each 5s rescan can stall for tens of
+     * milliseconds, so remember nodes that were already rejected and only
+     * retry them when the device node changes. */
     while ((ent = readdir(dir)) != NULL) {
         if (strncmp(ent->d_name, "event", 5) != 0)
             continue;
@@ -184,9 +199,47 @@ void input_scan(App *app, uint64_t now)
             continue;
         char path[64];
         snprintf(path, sizeof(path), "/dev/input/%.48s", ent->d_name);
-        input_open_device(app, path);
+        bool already_open = false;
+        for (int i = 0; i < app->input_dev_count; i++) {
+            if (strcmp(app->input_devs[i].path, path) == 0) {
+                already_open = true;
+                break;
+            }
+        }
+        if (already_open)
+            continue;
+        struct stat st;
+        if (stat(path, &st) != 0)
+            continue;
+        uint64_t dev = (uint64_t)st.st_dev;
+        uint64_t ino = (uint64_t)st.st_ino;
+        uint64_t rdev = (uint64_t)st.st_rdev;
+        uint64_t ctime = (uint64_t)st.st_ctim.tv_sec * 1000000000ULL +
+                         (uint64_t)st.st_ctim.tv_nsec;
+        int seen = seen_find(app->input_seen, app->input_seen_count, path);
+        if (seen >= 0 && app->input_seen[seen].dev == dev &&
+            app->input_seen[seen].ino == ino &&
+            app->input_seen[seen].rdev == rdev &&
+            app->input_seen[seen].ctime == ctime) {
+            if (fresh_count < MAX_INPUT_SEEN)
+                fresh[fresh_count++] = app->input_seen[seen];
+            continue;
+        }
+        if (input_open_device(app, path) ||
+            app->input_dev_count >= MAX_INPUT_DEVICES)
+            continue;
+        if (fresh_count >= MAX_INPUT_SEEN)
+            continue;
+        InputSeen *e = &fresh[fresh_count++];
+        snprintf(e->path, sizeof(e->path), "%.63s", path);
+        e->dev = dev;
+        e->ino = ino;
+        e->rdev = rdev;
+        e->ctime = ctime;
     }
     closedir(dir);
+    memcpy(app->input_seen, fresh, (size_t)fresh_count * sizeof(fresh[0]));
+    app->input_seen_count = fresh_count;
 }
 
 int input_read_device(App *app, int index)

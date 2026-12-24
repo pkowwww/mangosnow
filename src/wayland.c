@@ -111,6 +111,8 @@ static void destroy_output(App *app, Output *o)
     }
     snow_free(&o->snow);
     free(o->cur_boxes);
+    free(o->last_boxes);
+    free(o->damage_rects);
     free(o->cur_sprites);
 
     for (int i = 0; i < app->output_count; i++) {
@@ -395,11 +397,17 @@ static Output *create_output(App *app, const MonitorInfo *m, WlOutputGlobal *slo
     snow_init(&o->snow, m->width, m->height, app->cfg.count, seed);
     if (o->snow.count > 0) {
         int capacity = o->snow.count + MAX_DEBRIS;
+        int damage_capacity = capacity * 3 + PILE_DAMAGE_MAX;
         o->cur_boxes = calloc((size_t)capacity, sizeof(Rect));
+        o->last_boxes = calloc((size_t)capacity, sizeof(Rect));
+        o->damage_rects = calloc((size_t)damage_capacity, sizeof(Rect));
+        o->damage_capacity = damage_capacity;
         o->cur_sprites = calloc((size_t)capacity, sizeof(*o->cur_sprites));
-        if (!o->cur_boxes || !o->cur_sprites) {
+        if (!o->cur_boxes || !o->last_boxes || !o->damage_rects || !o->cur_sprites) {
             snow_free(&o->snow);
             free(o->cur_boxes);
+            free(o->last_boxes);
+            free(o->damage_rects);
             free(o->cur_sprites);
             free(o);
             return NULL;
@@ -415,6 +423,8 @@ static Output *create_output(App *app, const MonitorInfo *m, WlOutputGlobal *slo
     if (!o->surface) {
         snow_free(&o->snow);
         free(o->cur_boxes);
+        free(o->last_boxes);
+        free(o->damage_rects);
         free(o->cur_sprites);
         free(o);
         return NULL;
@@ -432,6 +442,8 @@ static Output *create_output(App *app, const MonitorInfo *m, WlOutputGlobal *slo
         wl_surface_destroy(o->surface);
         snow_free(&o->snow);
         free(o->cur_boxes);
+        free(o->last_boxes);
+        free(o->damage_rects);
         free(o->cur_sprites);
         free(o);
         return NULL;
