@@ -1800,6 +1800,31 @@ void snow_resize(SnowScene *scene, int width, int height)
     }
 }
 
+/* Grows or shrinks the flake array without touching piles or snowballs, so a
+ * SIGHUP config reload can change the count live. Shrinking only moves the
+ * end of the used range (the allocation is kept for a later regrow). */
+void snow_set_count(SnowScene *scene, int count)
+{
+    if (count < 0)
+        count = 0;
+    if (count == scene->count)
+        return;
+    if (count < scene->count) {
+        scene->count = count;
+        return;
+    }
+    if (scene->width <= 0 || scene->height <= 0)
+        return;
+
+    Flake *next = realloc(scene->flakes, (size_t)count * sizeof(Flake));
+    if (!next)
+        return;
+    scene->flakes = next;
+    for (int i = scene->count; i < count; i++)
+        spawn_flake(&scene->flakes[i], scene, true, -1);
+    scene->count = count;
+}
+
 void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
 {
     float t = (float)time;

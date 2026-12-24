@@ -10,8 +10,51 @@ static App *signal_app;
 static void handle_signal(int sig)
 {
     (void)sig;
-    if (signal_app)
+    if (!signal_app)
+        return;
+    if (sig == SIGHUP)
+        signal_app->reload = 1;
+    else
         signal_app->stop = 1;
+}
+
+/* Re-reads the config file and applies live-changeable options. Snow scenes
+ * keep their piles and snowmen; only the flake count is grown or shrunk. */
+void app_reload_config(App *app)
+{
+    if (!app->reload)
+        return;
+    app->reload = 0;
+
+    Config cfg;
+    config_defaults(&cfg);
+    if (!config_load(&cfg, app->config_path, false)) {
+        fprintf(stderr, "mangosnow: reload failed, keeping previous configuration\n");
+        return;
+    }
+    (void)bar_config_load(&app->bar_cfg);
+
+    if (cfg.layer != app->cfg.layer)
+        fprintf(stderr, "mangosnow: reload: 'layer' change requires a restart\n");
+
+    Config old = app->cfg;
+    app->cfg = cfg;
+
+    if (cfg.count != old.count || app->debug)
+        fprintf(stderr, "mangosnow: config reloaded (count %d -> %d, wind %g -> %g, fps %d -> %d, melt %g -> %g, rounding %g -> %g, snowmen %s)\n",
+                old.count, cfg.count,
+                (double)old.wind, (double)cfg.wind,
+                old.fps, cfg.fps,
+                (double)old.melt, (double)cfg.melt,
+                (double)old.rounding, (double)cfg.rounding,
+                cfg.snowmen ? "on" : "off");
+
+    for (int i = 0; i < app->output_count; i++) {
+        Output *o = app->outputs[i];
+        if (cfg.count != old.count)
+            snow_set_count(&o->snow, cfg.count);
+        render_mark_all_dirty(o);
+    }
 }
 
 static void print_usage(FILE *out, const char *argv0)
@@ -96,6 +139,7 @@ int main(int argc, char **argv)
         config_path = config_default_path();
     if (!config_load(&app.cfg, config_path, explicit_config))
         return 1;
+    snprintf(app.config_path, sizeof(app.config_path), "%s", config_path);
 
     for (int i = 0; i < override_count; i++) {
         if (!config_apply_override(&app.cfg, overrides[i]))
@@ -106,7 +150,6 @@ int main(int argc, char **argv)
         config_print(&app.cfg);
         return 0;
     }
-
     (void)bar_config_load(&app.bar_cfg);
 
     render_init();
@@ -122,6 +165,7 @@ int main(int argc, char **argv)
     sigemptyset(&sa.sa_mask);
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);
 
     if (wayland_init(&app) < 0) {
         wayland_shutdown(&app);
