@@ -1,5 +1,7 @@
 # mangosnow
 
+![ci](https://github.com/pkowwww/mangosnow/actions/workflows/ci.yml/badge.svg) ![release](https://github.com/pkowwww/mangosnow/actions/workflows/release.yml/badge.svg)
+
 a snow overlay for the [mango](https://github.com/mangowm/mango) compositor, written in c.
 snowflakes drift down across your screen, get pushed around by the wind and pile up on windows and the ground.
 
