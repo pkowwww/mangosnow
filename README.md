@@ -24,7 +24,22 @@ run it inside a mango session:
 mangosnow
 ```
 
-flags: `--config path`, `--debug`, `-h`, `-v`.
+override settings from the command line without touching the config file:
+
+```bash
+mangosnow --count 300 --wind 0.5
+mangosnow --config ~/.config/mangosnow/config --fps 120 --layer bottom
+mangosnow --set snowmen=on --print-config
+```
+
+flags: `--config path`, `--set key=value` (repeatable), `--count n`,
+`--wind f`, `--fps n`, `--melt f`, `--layer name`, `--rounding f`,
+`--snowmen on|off`, `--print-config`, `--debug`, `-h`, `-v`.
+
+values are resolved as defaults → config file → command line, so a flag
+always beats the file, and flag values survive config reloads. `--count`
+etc. are shortcuts for the matching `--set` key and go through the same
+validation: a bad value prints an error and exits with a non-zero code.
 
 ## configuration
 

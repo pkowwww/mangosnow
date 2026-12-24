@@ -446,6 +446,7 @@ bool config_load(Config *cfg, const char *path, bool explicit_path);
 const char *config_default_path(void);
 bool bar_config_load(BarConfig *bar);
 bool config_apply_override(Config *cfg, const char *pair);
+bool config_apply_override_where(Config *cfg, const char *pair, const char *where);
 void config_print(const Config *cfg);
 
 /* ipc.c */
