@@ -37,6 +37,17 @@ fps = 60
 melt = 300       # seconds for lying snow to melt
 layer = overlay  # background | bottom | top | overlay
 rounding = 0     # window corner radius
+snowmen = off    # snowmen and snowballs
+```
+
+the config is hot-reloaded: the file is watched with inotify and changes
+apply within a second, no restart needed. malformed lines are reported to
+stderr and the previous values keep working. everything applies live except
+`layer`, which needs a restart (the old value is kept and a note is logged).
+reloading can also be forced by hand:
+
+```bash
+killall -HUP mangosnow
 ```
 
 ## releases

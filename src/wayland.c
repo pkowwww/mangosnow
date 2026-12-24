@@ -1764,8 +1764,16 @@ void wayland_run(App *app)
         int clients_slot = -1;
         int cursor_slot = -1;
         int input_slot = -1;
+        int reload_slot = -1;
         int input_count = 0;
         int input_fds[MAX_INPUT_DEVICES];
+        if (app->cfg_watch.fd >= 0) {
+            reload_slot = (int)nfds;
+            pfds[nfds].fd = app->cfg_watch.fd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
         if (app->watch_fd >= 0) {
             watch_slot = (int)nfds;
             pfds[nfds].fd = app->watch_fd;
@@ -1844,6 +1852,15 @@ void wayland_run(App *app)
                 if (app->watch_fd >= 0 && (wrev & (POLLHUP | POLLERR | POLLNVAL)))
                     watch_disconnect(app, 2000000000ULL);
             }
+            if (reload_slot >= 0) {
+                short rrev = pfds[reload_slot].revents;
+                if (rrev & POLLIN) {
+                    if (config_watch_consume(&app->cfg_watch))
+                        app->reload = 1;
+                }
+                if (rrev & (POLLERR | POLLNVAL))
+                    config_watch_stop(&app->cfg_watch);
+            }
             if (clients_slot >= 0)
                 clients_req_step(app, pfds[clients_slot].revents, ev_now);
             if (cursor_slot >= 0)
@@ -1857,6 +1874,7 @@ void wayland_run(App *app)
 void wayland_shutdown(App *app)
 {
     input_close(app);
+    config_watch_stop(&app->cfg_watch);
     ipc_async_close(&app->clients_req);
     ipc_async_close(&app->cursor_req);
     if (app->watch_fd >= 0 || app->watch_buf)
