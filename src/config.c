@@ -97,62 +97,114 @@ static bool parse_layer(const char *value, SnowLayer *out)
     return true;
 }
 
-static void apply_option(Config *cfg, const char *key, const char *value, const char *path, int line)
+/* Applies one 'key = value' pair. 'where' is used as the location prefix in
+ * error messages (e.g. "path/config:12" or "--set"). Returns true when the
+ * value was applied. */
+static bool option_set(Config *cfg, const char *key, const char *value, const char *where)
 {
     long iv;
     float fv;
 
     if (strcmp(key, "count") == 0 || strcmp(key, "snowflakes") == 0 || strcmp(key, "amount") == 0) {
         if (!parse_long(value, &iv) || iv < 0) {
-            fprintf(stderr, "mangosnow: %s:%d: invalid count '%s'\n", path, line, value);
-            return;
+            fprintf(stderr, "mangosnow: %s: invalid count '%s'\n", where, value);
+            return false;
         }
         cfg->count = iv > MAX_FLAKES ? MAX_FLAKES : (int)iv;
     } else if (strcmp(key, "wind") == 0) {
         if (!parse_float(value, &fv)) {
-            fprintf(stderr, "mangosnow: %s:%d: invalid wind '%s'\n", path, line, value);
-            return;
+            fprintf(stderr, "mangosnow: %s: invalid wind '%s'\n", where, value);
+            return false;
         }
         cfg->wind = fmaxf(-500.0f, fminf(500.0f, fv));
     } else if (strcmp(key, "fps") == 0) {
         if (!parse_long(value, &iv) || iv < 1) {
-            fprintf(stderr, "mangosnow: %s:%d: invalid fps '%s'\n", path, line, value);
-            return;
+            fprintf(stderr, "mangosnow: %s: invalid fps '%s'\n", where, value);
+            return false;
         }
         cfg->fps = iv > 240 ? 240 : (int)iv;
     } else if (strcmp(key, "melt") == 0 || strcmp(key, "melt_time") == 0 ||
                strcmp(key, "melt_seconds") == 0) {
         if (!parse_float(value, &fv) || fv <= 0.0f) {
-            fprintf(stderr, "mangosnow: %s:%d: invalid melt time '%s'\n", path, line, value);
-            return;
+            fprintf(stderr, "mangosnow: %s: invalid melt time '%s'\n", where, value);
+            return false;
         }
         cfg->melt = fmaxf(1.0f, fminf(86400.0f, fv));
     } else if (strcmp(key, "layer") == 0) {
         SnowLayer layer;
         if (!parse_layer(value, &layer)) {
-            fprintf(stderr, "mangosnow: %s:%d: invalid layer '%s' (expected background, bottom, top or overlay)\n",
-                    path, line, value);
-            return;
+            fprintf(stderr, "mangosnow: %s: invalid layer '%s' (expected background, bottom, top or overlay)\n",
+                    where, value);
+            return false;
         }
         cfg->layer = layer;
     } else if (strcmp(key, "rounding") == 0 || strcmp(key, "corner_radius") == 0 ||
                strcmp(key, "radius") == 0) {
         if (!parse_float(value, &fv) || fv < 0.0f) {
-            fprintf(stderr, "mangosnow: %s:%d: invalid rounding '%s'\n", path, line, value);
-            return;
+            fprintf(stderr, "mangosnow: %s: invalid rounding '%s'\n", where, value);
+            return false;
         }
         cfg->rounding = fminf(64.0f, fv);
     } else if (strcmp(key, "snowmen") == 0 || strcmp(key, "snowballs") == 0) {
         bool bv;
         if (!parse_bool(value, &bv)) {
-            fprintf(stderr, "mangosnow: %s:%d: invalid snowmen '%s' (expected on or off)\n",
-                    path, line, value);
-            return;
+            fprintf(stderr, "mangosnow: %s: invalid snowmen '%s' (expected on or off)\n",
+                    where, value);
+            return false;
         }
         cfg->snowmen = bv;
     } else {
-        fprintf(stderr, "mangosnow: %s:%d: unknown option '%s'\n", path, line, key);
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, key);
+        return false;
     }
+    return true;
+}
+
+bool config_apply_override(Config *cfg, const char *pair)
+{
+    char buf[256];
+
+    if (strlen(pair) >= sizeof(buf)) {
+        fprintf(stderr, "mangosnow: --set: value too long\n");
+        return false;
+    }
+    strcpy(buf, pair);
+
+    char *text = trim(buf);
+    char *eq = strchr(text, '=');
+    if (!eq) {
+        fprintf(stderr, "mangosnow: --set '%s': expected 'key = value'\n", pair);
+        return false;
+    }
+    *eq = '\0';
+    char *key = trim(text);
+    char *value = trim(eq + 1);
+    if (*key == '\0' || *value == '\0') {
+        fprintf(stderr, "mangosnow: --set '%s': empty key or value\n", pair);
+        return false;
+    }
+    return option_set(cfg, key, value, "--set");
+}
+
+void config_print(const Config *cfg)
+{
+    static const char *layer_names[] = {
+        [SNOW_LAYER_BACKGROUND] = "background",
+        [SNOW_LAYER_BOTTOM] = "bottom",
+        [SNOW_LAYER_TOP] = "top",
+        [SNOW_LAYER_OVERLAY] = "overlay",
+    };
+    int layer = (int)cfg->layer;
+
+    printf("count = %d\n", cfg->count);
+    printf("wind = %g\n", (double)cfg->wind);
+    printf("fps = %d\n", cfg->fps);
+    printf("melt = %g\n", (double)cfg->melt);
+    printf("layer = %s\n",
+           layer >= 0 && layer < (int)(sizeof(layer_names) / sizeof(layer_names[0]))
+               ? layer_names[layer] : "overlay");
+    printf("rounding = %g\n", (double)cfg->rounding);
+    printf("snowmen = %s\n", cfg->snowmen ? "on" : "off");
 }
 
 bool config_load(Config *cfg, const char *path, bool explicit_path)
@@ -167,6 +219,7 @@ bool config_load(Config *cfg, const char *path, bool explicit_path)
     }
 
     char line_buf[512];
+    char where[1100];
     int line = 0;
     while (fgets(line_buf, sizeof(line_buf), file)) {
         line++;
@@ -190,7 +243,8 @@ bool config_load(Config *cfg, const char *path, bool explicit_path)
             fprintf(stderr, "mangosnow: %s:%d: empty key or value\n", path, line);
             continue;
         }
-        apply_option(cfg, key, value, path, line);
+        snprintf(where, sizeof(where), "%s:%d", path, line);
+        option_set(cfg, key, value, where);
     }
 
     fclose(file);
