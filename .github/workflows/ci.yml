@@ -24,7 +24,7 @@ jobs:
       - name: check version
         run: ./build/mangosnow --version
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: mangosnow
           path: build/mangosnow
