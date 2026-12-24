@@ -370,6 +370,17 @@ typedef struct {
     bool done;
 } WlOutputGlobal;
 
+/* Watches the config file so it can be reloaded live (inotify). */
+typedef struct {
+    int fd;             /* inotify fd, -1 when watching is unavailable */
+    int file_wd;        /* watch on the config file, -1 when unwatched */
+    int dir_wd;         /* watch on the parent directory, -1 when unwatched */
+    char path[1024];
+    char name[256];
+    long long mtime_ns; /* mtime of the config as last applied */
+    long long size;     /* size of the config as last applied */
+} ConfigWatch;
+
 struct App {
     Config cfg;
     BarConfig bar_cfg;
@@ -377,6 +388,7 @@ struct App {
     bool explicit_config;
     const char *config_overrides[MAX_CONFIG_OVERRIDES];
     int config_override_count;
+    ConfigWatch cfg_watch;
     bool debug;
     Sprites sprites;
 
@@ -447,6 +459,10 @@ const char *config_default_path(void);
 bool bar_config_load(BarConfig *bar);
 bool config_apply_override(Config *cfg, const char *pair);
 void config_print(const Config *cfg);
+void config_watch_init(ConfigWatch *w, const char *path);
+bool config_watch_consume(ConfigWatch *w);
+void config_watch_mark_applied(ConfigWatch *w);
+void config_watch_stop(ConfigWatch *w);
 
 /* ipc.c */
 int ipc_connect(void);

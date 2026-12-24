@@ -63,6 +63,7 @@ void app_reload_config(App *app)
         render_mark_all_dirty(o);
     }
     refresh_snow_clients(app);
+    config_watch_mark_applied(&app->cfg_watch);
 }
 
 static void print_usage(FILE *out, const char *argv0)
@@ -162,6 +163,9 @@ int main(int argc, char **argv)
         return 0;
     }
     (void)bar_config_load(&app.bar_cfg);
+    config_watch_init(&app.cfg_watch, app.config_path);
+    if (app.debug && app.cfg_watch.fd >= 0)
+        fprintf(stderr, "mangosnow: watching config '%s' for changes\n", app.config_path);
 
     render_init();
     if (!sprites_init(&app.sprites)) {
