@@ -358,14 +358,12 @@ static bool output_prepare_buffers(Output *o)
         }
         o->buffer_count++;
     }
-    if (o->snow.count > 0) {
-        int capacity = o->snow.count + MAX_DEBRIS;
-        for (int i = 0; i < o->buffer_count; i++) {
-            o->buffers[i].boxes = calloc((size_t)capacity, sizeof(Rect));
-            if (!o->buffers[i].boxes) {
-                destroy_buffers(o);
-                return false;
-            }
+    int capacity = MAX_FLAKES + MAX_DEBRIS;
+    for (int i = 0; i < o->buffer_count; i++) {
+        o->buffers[i].boxes = calloc((size_t)capacity, sizeof(Rect));
+        if (!o->buffers[i].boxes) {
+            destroy_buffers(o);
+            return false;
         }
     }
     o->frame_ready = (o->frame_cb == NULL);
@@ -395,28 +393,26 @@ static Output *create_output(App *app, const MonitorInfo *m, WlOutputGlobal *slo
 
     uint64_t seed = ((uint64_t)name_hash(m->name) << 32) | 0x9e3779b9u;
     snow_init(&o->snow, m->width, m->height, app->cfg.count, seed);
-    if (o->snow.count > 0) {
-        int capacity = o->snow.count + MAX_DEBRIS;
-        int damage_capacity = capacity * 3 + PILE_DAMAGE_MAX;
-        o->cur_boxes = calloc((size_t)capacity, sizeof(Rect));
-        o->last_boxes = calloc((size_t)capacity, sizeof(Rect));
-        o->damage_rects = calloc((size_t)damage_capacity, sizeof(Rect));
-        o->damage_capacity = damage_capacity;
-        o->cur_sprites = calloc((size_t)capacity, sizeof(*o->cur_sprites));
-        if (!o->cur_boxes || !o->last_boxes || !o->damage_rects || !o->cur_sprites) {
-            snow_free(&o->snow);
-            free(o->cur_boxes);
-            free(o->last_boxes);
-            free(o->damage_rects);
-            free(o->cur_sprites);
-            free(o);
-            return NULL;
-        }
-        if (app->have_clients) {
-            snow_set_clients(&o->snow, app->clients, app->client_count, o->name,
-                             o->logical_x, o->logical_y, o->logical_w, o->logical_h,
-                             app->cfg.rounding, NULL);
-        }
+    int capacity = MAX_FLAKES + MAX_DEBRIS;
+    int damage_capacity = capacity * 3 + PILE_DAMAGE_MAX;
+    o->cur_boxes = calloc((size_t)capacity, sizeof(Rect));
+    o->last_boxes = calloc((size_t)capacity, sizeof(Rect));
+    o->damage_rects = calloc((size_t)damage_capacity, sizeof(Rect));
+    o->damage_capacity = damage_capacity;
+    o->cur_sprites = calloc((size_t)capacity, sizeof(*o->cur_sprites));
+    if (!o->cur_boxes || !o->last_boxes || !o->damage_rects || !o->cur_sprites) {
+        snow_free(&o->snow);
+        free(o->cur_boxes);
+        free(o->last_boxes);
+        free(o->damage_rects);
+        free(o->cur_sprites);
+        free(o);
+        return NULL;
+    }
+    if (o->snow.count > 0 && app->have_clients) {
+        snow_set_clients(&o->snow, app->clients, app->client_count, o->name,
+                         o->logical_x, o->logical_y, o->logical_w, o->logical_h,
+                         app->cfg.rounding, NULL);
     }
 
     o->surface = wl_compositor_create_surface(app->compositor);
@@ -550,7 +546,6 @@ static const ClientInfo *find_client_by_id(const App *app, int id)
     return NULL;
 }
 
-static void refresh_snow_clients(App *app);
 static void drag_on_clients(App *app, uint64_t now);
 static void drag_on_cursor(App *app, uint64_t now);
 static void drag_input_press(App *app, uint64_t now);
@@ -593,7 +588,7 @@ static bool output_bar_info(const App *app, const Output *o, BarInfo *bar)
     return true;
 }
 
-static void refresh_snow_clients(App *app)
+void refresh_snow_clients(App *app)
 {
     if (!app->have_clients)
         return;

@@ -17,7 +17,7 @@ void config_defaults(Config *cfg)
     cfg->melt = 300.0f;
     cfg->layer = SNOW_LAYER_OVERLAY;
     cfg->rounding = 0.0f;
-    cfg->snowmen = true;
+    cfg->snowmen = false;
 }
 
 const char *config_default_path(void)

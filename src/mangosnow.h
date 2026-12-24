@@ -11,6 +11,7 @@
 #define MAX_CLIENTS 256
 #define BUFFERS_PER_OUTPUT 2
 #define MAX_DEBRIS 320
+#define MAX_CONFIG_OVERRIDES 64
 #define MAX_PILES 64
 #define PILE_DAMAGE_MAX 64
 #define MAX_SNOWBALLS 24
@@ -373,6 +374,9 @@ struct App {
     Config cfg;
     BarConfig bar_cfg;
     char config_path[1024];
+    bool explicit_config;
+    const char *config_overrides[MAX_CONFIG_OVERRIDES];
+    int config_override_count;
     bool debug;
     Sprites sprites;
 
@@ -499,6 +503,7 @@ int wayland_init(App *app);
 int wayland_reconcile_outputs(App *app);
 void wayland_run(App *app);
 void wayland_shutdown(App *app);
+void refresh_snow_clients(App *app);
 
 /* main.c */
 void app_reload_config(App *app);

@@ -28,16 +28,23 @@ void app_reload_config(App *app)
 
     Config cfg;
     config_defaults(&cfg);
-    if (!config_load(&cfg, app->config_path, false)) {
+    if (!config_load(&cfg, app->config_path, app->explicit_config)) {
         fprintf(stderr, "mangosnow: reload failed, keeping previous configuration\n");
         return;
     }
+    for (int i = 0; i < app->config_override_count; i++) {
+        if (!config_apply_override(&cfg, app->config_overrides[i])) {
+            fprintf(stderr, "mangosnow: reload failed, keeping previous configuration\n");
+            return;
+        }
+    }
     (void)bar_config_load(&app->bar_cfg);
 
-    if (cfg.layer != app->cfg.layer)
-        fprintf(stderr, "mangosnow: reload: 'layer' change requires a restart\n");
-
     Config old = app->cfg;
+    if (cfg.layer != old.layer) {
+        fprintf(stderr, "mangosnow: reload: 'layer' change requires a restart\n");
+        cfg.layer = old.layer;
+    }
     app->cfg = cfg;
 
     if (cfg.count != old.count || app->debug)
@@ -55,6 +62,7 @@ void app_reload_config(App *app)
             snow_set_count(&o->snow, cfg.count);
         render_mark_all_dirty(o);
     }
+    refresh_snow_clients(app);
 }
 
 static void print_usage(FILE *out, const char *argv0)
@@ -75,7 +83,7 @@ static void print_usage(FILE *out, const char *argv0)
             argv0);
 }
 
-#define MAX_OVERRIDES 64
+#define MAX_OVERRIDES MAX_CONFIG_OVERRIDES
 
 int main(int argc, char **argv)
 {
@@ -140,11 +148,14 @@ int main(int argc, char **argv)
     if (!config_load(&app.cfg, config_path, explicit_config))
         return 1;
     snprintf(app.config_path, sizeof(app.config_path), "%s", config_path);
+    app.explicit_config = explicit_config;
 
     for (int i = 0; i < override_count; i++) {
         if (!config_apply_override(&app.cfg, overrides[i]))
             return 2;
+        app.config_overrides[i] = overrides[i];
     }
+    app.config_override_count = override_count;
 
     if (print_config) {
         config_print(&app.cfg);
