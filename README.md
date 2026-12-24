@@ -24,7 +24,7 @@ run it inside a mango session:
 mangosnow
 ```
 
-flags: `--config path`, `--debug`, `-h`, `-v`.
+flags: `--config path`, `--set key=value`, `--print-config`, `--debug`, `-h`, `-v`.
 
 ## configuration
 
@@ -37,6 +37,18 @@ fps = 60
 melt = 300       # seconds for lying snow to melt
 layer = overlay  # background | bottom | top | overlay
 rounding = 0     # window corner radius
+```
+
+override any key from the command line (repeatable, wins over the config file):
+
+```bash
+mangosnow --set count=800 --set wind=-40 --set snowmen=off
+```
+
+check what mangosnow will actually use (config file + overrides combined):
+
+```bash
+mangosnow --print-config
 ```
 
 ## releases
