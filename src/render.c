@@ -20,6 +20,12 @@
  * forcing mangosnow to repaint large parts of the screen every frame. */
 #define DAMAGE_MERGE_AREA 1000LL
 
+/* wlroots collapses more than 20 damage rectangles to their bounding box.
+ * With many moving flakes that box is almost the whole screen anyway, so
+ * sending the full damage once avoids making the compositor merge hundreds
+ * of tiny rects every frame. Small damage sets still go through directly. */
+#define DAMAGE_DIRECT_MAX 8
+
 static uint32_t tint_premult[256];
 static uint8_t tint_r[256];
 static uint8_t tint_g[256];
@@ -996,14 +1002,18 @@ bool render_commit(Output *o, uint64_t now_ns)
                            DAMAGE_MERGE_AREA);
         target->pile_rect_count = 0;
 
+        bool full_damage = count > DAMAGE_DIRECT_MAX;
         for (int i = 0; i < count; i++) {
             Rect r = rects[i];
             clear_region(target, &r);
             draw_scene_region(o, target, &r);
             present_rect(target, &r);
-            wl_surface_damage_buffer(o->surface, r.x0, r.y0, r.x1 - r.x0,
-                                     r.y1 - r.y0);
+            if (!full_damage)
+                wl_surface_damage_buffer(o->surface, r.x0, r.y0, r.x1 - r.x0,
+                                         r.y1 - r.y0);
         }
+        if (full_damage)
+            wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
     }
     if (capacity > 0 && o->cur_boxes && target->boxes) {
         memcpy(target->boxes, o->cur_boxes, (size_t)capacity * sizeof(Rect));

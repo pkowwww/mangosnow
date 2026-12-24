@@ -20,16 +20,16 @@
 #define PILE_UPDATE_DT (1.0f / 30.0f)
 #define PILE_SEGMENTS_MAX 64
 
-#define BALL_R_START_MIN 6.0f
-#define BALL_R_START_MAX 8.0f
+#define BALL_R_START_MIN 9.0f
+#define BALL_R_START_MAX 11.0f
 #define BALL_R_MAX 26.0f
 #define BALL_GROWTH_FACTOR 2.0f
 #define BALL_FRICTION_TAU 0.75f
 #define BALL_STACK_FRICTION_TAU 0.4f
-#define BALL_KICK_COOLDOWN 0.1f
-#define BALL_KICK_REACH 8.0f
-#define BALL_KICK_FLOW 0.55f
 #define BALL_MAX_SPEED 900.0f
+#define BALL_GRAVITY 1450.0f
+#define BALL_MAX_FALL 1600.0f
+#define BALL_GRAB_MARGIN 8.0f
 #define BALL_COLLIDE_SPEED 8.0f
 #define BALL_SPAWN_INTERVAL 4.0f
 #define BALL_FREE_TARGET 3
@@ -1023,6 +1023,8 @@ static void ball_deactivate(SnowScene *scene, int index)
     b->active = false;
     b->support = -1;
     b->dmg_valid = false;
+    if (scene->held_ball == index)
+        scene->held_ball = -1;
     if (scene->ball_count > 0)
         scene->ball_count--;
 }
@@ -1033,7 +1035,7 @@ static bool ball_recycle_oldest_snowman(SnowScene *scene)
     int pick = -1;
     for (int i = 0; i < MAX_SNOWBALLS; i++) {
         const Snowball *b = &scene->balls[i];
-        if (!b->active || b->support >= 0)
+        if (!b->active || b->support >= 0 || i == scene->held_ball)
             continue;
         if (ball_stack_size(scene, i) < MAX_SNOWBALL_STACK)
             continue;
@@ -1174,59 +1176,200 @@ static void ball_collect_snow(SnowScene *scene, Snowball *ball, float dt)
     }
 }
 
-static void balls_apply_cursor(SnowScene *scene)
+static bool ball_try_mount(SnowScene *scene, int mover_idx, int target_idx)
 {
-    if (!scene->cursor_valid || !scene->cursor_moved)
-        return;
-    float cvx = scene->cursor_vx;
-    if (fabsf(cvx) < 35.0f)
-        return;
-    float cx = scene->cursor_x;
-    float cy = scene->cursor_y;
-    float px0 = scene->cursor_prev_x;
-    float py0 = scene->cursor_prev_y;
-    float sx = cx - px0;
-    float sy = cy - py0;
-    float len2 = sx * sx + sy * sy;
+    if (mover_idx < 0 || mover_idx >= MAX_SNOWBALLS || target_idx < 0 ||
+        target_idx >= MAX_SNOWBALLS)
+        return false;
+    Snowball *mover = &scene->balls[mover_idx];
+    if (!mover->active || mover->support >= 0 || mover_idx == target_idx)
+        return false;
+    int target_root = ball_root_index(scene, target_idx);
+    if (target_root == mover_idx || !scene->balls[target_root].active)
+        return false;
+    int target_stack = ball_stack_size(scene, target_root);
+    if (target_stack >= MAX_SNOWBALL_STACK || ball_stack_size(scene, mover_idx) != 1)
+        return false;
+    int top_idx = ball_stack_top(scene, target_root);
+    const Snowball *top = &scene->balls[top_idx];
+    if (mover->r > top->r * 1.25f || mover->r < top->r * 0.35f)
+        return false;
+
+    mover->support = top_idx;
+    mover->vx = 0.0f;
+    mover->vy = 0.0f;
+    mover->airborne = false;
+    mover->x = top->x;
+    mover->y = top->y - top->r - mover->r;
+    ball_spawn_puff(scene, mover->x, mover->y + mover->r * 0.5f);
+    if (target_stack + 1 >= MAX_SNOWBALL_STACK) {
+        scene->snowman_seq++;
+        for (int k = 0; k < MAX_SNOWBALLS; k++) {
+            if (!scene->balls[k].active)
+                continue;
+            if (ball_root_index(scene, k) == target_root)
+                scene->balls[k].formed_order = scene->snowman_seq;
+        }
+    }
+    return true;
+}
+
+static bool ball_try_grab(SnowScene *scene)
+{
+    if (!scene->cursor_valid)
+        return false;
+    float best = 1.0e9f;
+    int pick = -1;
     for (int i = 0; i < MAX_SNOWBALLS; i++) {
-        Snowball *b = &scene->balls[i];
+        const Snowball *b = &scene->balls[i];
         if (!b->active)
             continue;
-        int root = ball_root_index(scene, i);
-        Snowball *rb = &scene->balls[root];
-        if (rb->kick_cd > 0.0f)
+        float hit_r = b->r + BALL_GRAB_MARGIN;
+        float dx = scene->cursor_x - b->x;
+        float dy = scene->cursor_y - b->y;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > hit_r * hit_r)
             continue;
-        float reach = b->r + BALL_KICK_REACH;
-        float qx = b->x - px0;
-        float qy = b->y - py0;
-        float t = len2 > 1e-4f ? (qx * sx + qy * sy) / len2 : 0.0f;
-        if (t < 0.0f)
-            t = 0.0f;
-        else if (t > 1.0f)
-            t = 1.0f;
-        float dx = qx - sx * t;
-        float dy = qy - sy * t;
-        if (dx * dx + dy * dy > reach * reach)
-            continue;
-        float rel = cvx - rb->vx;
-        if (fabsf(rel) < 30.0f)
-            continue;
-        int stack = ball_stack_size(scene, root);
-        float add = rel * BALL_KICK_FLOW;
-        if (stack > 1)
-            add /= (float)stack;
-        if (add > 650.0f)
-            add = 650.0f;
-        else if (add < -650.0f)
-            add = -650.0f;
-        float nv = rb->vx + add;
-        if (nv > BALL_MAX_SPEED)
-            nv = BALL_MAX_SPEED;
-        else if (nv < -BALL_MAX_SPEED)
-            nv = -BALL_MAX_SPEED;
-        rb->vx = nv;
-        rb->kick_cd = BALL_KICK_COOLDOWN;
+        float score = d2 / (hit_r * hit_r);
+        if (pick < 0 || score < best) {
+            pick = i;
+            best = score;
+        }
     }
+    if (pick < 0)
+        return false;
+
+    Snowball *b = &scene->balls[pick];
+    if (b->support >= 0)
+        b->support = -1;
+    b->vx = 0.0f;
+    b->vy = 0.0f;
+    b->airborne = false;
+    scene->held_ball = pick;
+    scene->held_grab_dx = scene->cursor_x - b->x;
+    scene->held_grab_dy = scene->cursor_y - b->y;
+    ball_spawn_puff(scene, b->x, b->y + b->r * 0.5f);
+    return true;
+}
+
+static void ball_drop_held(SnowScene *scene, float cvx, float cvy)
+{
+    int held = scene->held_ball;
+    if (held >= 0 && held < MAX_SNOWBALLS) {
+        Snowball *b = &scene->balls[held];
+        if (b->active && b->support < 0) {
+            float vx = clamp_f(cvx * 0.72f, -BALL_MAX_SPEED, BALL_MAX_SPEED);
+            float vy = clamp_f(cvy * 0.72f, -BALL_MAX_SPEED, BALL_MAX_SPEED);
+            if (ball_stack_size(scene, held) > 1) {
+                vx *= 0.7f;
+                vy *= 0.7f;
+            }
+            b->vx = vx;
+            b->vy = vy;
+            float ground_y = ball_ground_surface(scene, b->x) - b->r;
+            if (b->y < ground_y - 0.75f || vy < -40.0f) {
+                b->airborne = true;
+            } else {
+                b->y = ground_y;
+                b->airborne = false;
+                b->vy = 0.0f;
+            }
+            ball_spawn_puff(scene, b->x, b->y + b->r * 0.5f);
+        }
+    }
+    scene->held_ball = -1;
+}
+
+void snow_set_pointer(SnowScene *scene, bool down, bool meta)
+{
+    if (!down)
+        scene->pointer_suppressed = false;
+    else if (meta)
+        scene->pointer_suppressed = true;
+    bool want = down && !meta && !scene->pointer_suppressed;
+    scene->pointer_meta = meta;
+    if (want && !scene->pointer_down) {
+        scene->pointer_down = true;
+        if (scene->cursor_valid)
+            (void)ball_try_grab(scene);
+        return;
+    }
+    if (!want && scene->pointer_down) {
+        scene->pointer_down = false;
+        ball_drop_held(scene, scene->cursor_vx, scene->cursor_vy);
+        return;
+    }
+    scene->pointer_down = want;
+}
+
+static bool ball_step_airborne(SnowScene *scene, int index, float dt)
+{
+    Snowball *b = &scene->balls[index];
+    b->vy += BALL_GRAVITY * dt;
+    if (b->vy > BALL_MAX_FALL)
+        b->vy = BALL_MAX_FALL;
+    b->vx *= expf(-dt / 3.0f);
+    float nx = b->x + b->vx * dt;
+    float left = b->r;
+    float right = (float)scene->width - b->r;
+    if (right < left)
+        right = left;
+    if (nx < left) {
+        nx = left;
+        if (b->vx < 0.0f)
+            b->vx = -b->vx * 0.35f;
+    } else if (nx > right) {
+        nx = right;
+        if (b->vx > 0.0f)
+            b->vx = -b->vx * 0.35f;
+    }
+    b->x = nx;
+    b->y += b->vy * dt;
+    if (b->y < b->r) {
+        b->y = b->r;
+        if (b->vy < 0.0f)
+            b->vy = 0.0f;
+    }
+
+    if (b->vy > -120.0f && ball_stack_size(scene, index) == 1) {
+        for (int k = 0; k < MAX_SNOWBALLS; k++) {
+            const Snowball *t = &scene->balls[k];
+            if (k == index || !t->active || t->support >= 0 ||
+                k == scene->held_ball)
+                continue;
+            int target_stack = ball_stack_size(scene, k);
+            if (target_stack >= MAX_SNOWBALL_STACK)
+                continue;
+            int top_idx = ball_stack_top(scene, k);
+            const Snowball *top = &scene->balls[top_idx];
+            float dx = b->x - top->x;
+            float touch = b->r + top->r;
+            float top_edge = top->y - top->r;
+            float bottom = b->y + b->r;
+            if (fabsf(dx) > touch * 0.8f || b->y >= top->y ||
+                bottom < top_edge - 2.0f)
+                continue;
+            if (ball_try_mount(scene, index, k))
+                return true;
+            if (bottom > top_edge && b->vy > 0.0f) {
+                b->y = top_edge - b->r;
+                b->vy = -b->vy * 0.22f;
+                b->vx += (dx >= 0.0f ? 1.0f : -1.0f) * 45.0f;
+            }
+        }
+    }
+
+    float ground_y = ball_ground_surface(scene, b->x) - b->r;
+    if (b->y >= ground_y) {
+        b->y = ground_y;
+        if (b->vy > 160.0f)
+            ball_spawn_puff(scene, b->x, ground_y + b->r * 0.4f);
+        b->vy = 0.0f;
+        b->airborne = false;
+        if (fabsf(b->vx) < 0.8f)
+            b->vx = 0.0f;
+    }
+    return false;
 }
 
 static void balls_collide(SnowScene *scene)
@@ -1238,6 +1381,12 @@ static void balls_collide(SnowScene *scene)
         for (int j = i + 1; j < MAX_SNOWBALLS; j++) {
             Snowball *b = &scene->balls[j];
             if (!b->active || b->support >= 0)
+                continue;
+            if (i == scene->held_ball || j == scene->held_ball)
+                continue;
+            /* A ball in the air passes over others and lets ball_step_airborne
+             * decide whether it lands on top or keeps falling. */
+            if (a->airborne || b->airborne)
                 continue;
             if (a->support >= 0)
                 break;
@@ -1351,13 +1500,49 @@ static void snow_step_balls(SnowScene *scene, const Config *cfg, float dt)
         }
     }
 
-    balls_apply_cursor(scene);
+    if (scene->held_ball >= 0) {
+        int held = scene->held_ball;
+        Snowball *hb = &scene->balls[held];
+        if (!hb->active || !scene->pointer_down || scene->pointer_meta) {
+            ball_drop_held(scene, 0.0f, 0.0f);
+        } else if (scene->cursor_valid) {
+            float nx = scene->cursor_x - scene->held_grab_dx;
+            float ny = scene->cursor_y - scene->held_grab_dy;
+            float left = hb->r;
+            float right = (float)scene->width - hb->r;
+            if (right < left)
+                right = left;
+            if (nx < left)
+                nx = left;
+            else if (nx > right)
+                nx = right;
+            float ground_y = ball_ground_surface(scene, nx) - hb->r;
+            if (ny > ground_y)
+                ny = ground_y;
+            if (ny < hb->r)
+                ny = hb->r;
+            float moved = nx - hb->x;
+            hb->x = nx;
+            hb->y = ny;
+            hb->angle += moved / hb->r * 0.35f;
+            hb->vx = 0.0f;
+            hb->vy = 0.0f;
+            hb->airborne = false;
+        } else {
+            ball_drop_held(scene, 0.0f, 0.0f);
+        }
+    }
     scene->cursor_moved = false;
 
     for (int i = 0; i < MAX_SNOWBALLS; i++) {
         Snowball *b = &scene->balls[i];
-        if (!b->active || b->support >= 0)
+        if (!b->active || b->support >= 0 || i == scene->held_ball)
             continue;
+        if (b->airborne) {
+            (void)ball_step_airborne(scene, i, dt);
+            if (!b->active || b->support >= 0 || b->airborne)
+                continue;
+        }
         int stack = ball_stack_size(scene, i);
         float tau = stack > 1 ? BALL_STACK_FRICTION_TAU : BALL_FRICTION_TAU;
         b->vx *= expf(-dt / tau);
@@ -1389,7 +1574,7 @@ static void snow_step_balls(SnowScene *scene, const Config *cfg, float dt)
 
     for (int i = 0; i < MAX_SNOWBALLS; i++) {
         Snowball *b = &scene->balls[i];
-        if (!b->active || b->support >= 0)
+        if (!b->active || b->support >= 0 || i == scene->held_ball || b->airborne)
             continue;
         b->y = ball_ground_surface(scene, b->x) - b->r;
     }
