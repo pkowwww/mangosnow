@@ -221,6 +221,293 @@ static void draw_piles_region(const Output *o, Buffer *b, const Rect *clip)
     }
 }
 
+/* ---------- Snowballs and snowmen ---------- */
+
+static int render_ball_root(const SnowScene *scene, int index)
+{
+    int cur = index;
+    for (int n = 0; n < MAX_SNOWBALLS; n++) {
+        const Snowball *b = &scene->balls[cur];
+        int sup = b->support;
+        if (sup < 0 || sup >= MAX_SNOWBALLS || !scene->balls[sup].active)
+            return cur;
+        cur = sup;
+    }
+    return cur;
+}
+
+static int render_ball_depth(const SnowScene *scene, int index)
+{
+    int depth = 0;
+    int cur = index;
+    while (depth < MAX_SNOWBALLS) {
+        int sup = scene->balls[cur].support;
+        if (sup < 0 || sup >= MAX_SNOWBALLS || !scene->balls[sup].active)
+            break;
+        depth++;
+        cur = sup;
+    }
+    return depth;
+}
+
+static int render_ball_stack_size(const SnowScene *scene, int root)
+{
+    int cur = root;
+    int size = 1;
+    for (int n = 0; n < MAX_SNOWBALL_STACK; n++) {
+        int child = -1;
+        for (int i = 0; i < MAX_SNOWBALLS; i++) {
+            const Snowball *b = &scene->balls[i];
+            if (b->active && b->support == cur) {
+                child = i;
+                break;
+            }
+        }
+        if (child < 0)
+            break;
+        cur = child;
+        size++;
+    }
+    return size;
+}
+
+static float circle_cover_norm(float dx, float dy, float cx, float cy, float r, float px)
+{
+    float ex = dx - cx;
+    float ey = dy - cy;
+    float d = sqrtf(ex * ex + ey * ey);
+    float cov = (r - d) / px + 0.5f;
+    if (cov < 0.0f)
+        cov = 0.0f;
+    else if (cov > 1.0f)
+        cov = 1.0f;
+    return cov;
+}
+
+static float rect_cover_norm(float dx, float dy, float x0, float y0, float x1, float y1,
+                             float px)
+{
+    float cx = fminf(dx - x0, x1 - dx) / px + 0.5f;
+    float cy = fminf(dy - y0, y1 - dy) / px + 0.5f;
+    float cov = cx < cy ? cx : cy;
+    if (cov < 0.0f)
+        cov = 0.0f;
+    else if (cov > 1.0f)
+        cov = 1.0f;
+    return cov;
+}
+
+static float segment_cover_norm(float dx, float dy, float x0, float y0, float x1, float y1,
+                                float half_width, float px)
+{
+    float vx = x1 - x0;
+    float vy = y1 - y0;
+    float wx = dx - x0;
+    float wy = dy - y0;
+    float len2 = vx * vx + vy * vy;
+    float t = len2 > 1e-8f ? (wx * vx + wy * vy) / len2 : 0.0f;
+    if (t < 0.0f)
+        t = 0.0f;
+    else if (t > 1.0f)
+        t = 1.0f;
+    float ex = wx - vx * t;
+    float ey = wy - vy * t;
+    float d = sqrtf(ex * ex + ey * ey);
+    float cov = (half_width - d) / px + 0.5f;
+    if (cov < 0.0f)
+        cov = 0.0f;
+    else if (cov > 1.0f)
+        cov = 1.0f;
+    return cov;
+}
+
+static void ball_overlay_color(float *pr, float *pg, float *pb, float *pa,
+                               float r, float g, float b, float cover)
+{
+    if (cover <= 0.0f)
+        return;
+    if (cover > 1.0f)
+        cover = 1.0f;
+    float inv = 1.0f - cover;
+    *pr = r * cover + *pr * inv;
+    *pg = g * cover + *pg * inv;
+    *pb = b * cover + *pb * inv;
+    *pa = cover + *pa * inv;
+}
+
+static void draw_balls_region(const Output *o, Buffer *b, const Rect *clip)
+{
+    const SnowScene *scene = &o->snow;
+    float scale_x = o->px_scale_x > 0.0f ? o->px_scale_x : 1.0f;
+    float scale_y = o->px_scale_y > 0.0f ? o->px_scale_y : 1.0f;
+    float alpha_t = o->render_alpha;
+    if (alpha_t < 0.0f)
+        alpha_t = 0.0f;
+    else if (alpha_t > 1.0f)
+        alpha_t = 1.0f;
+    size_t row_words = (size_t)b->width;
+
+    for (int i = 0; i < MAX_SNOWBALLS; i++) {
+        const Snowball *ball = &scene->balls[i];
+        if (!ball->active)
+            continue;
+        float lx = ball->prev_x + (ball->x - ball->prev_x) * alpha_t;
+        float ly = ball->prev_y + (ball->y - ball->prev_y) * alpha_t;
+        float lr = ball->prev_r + (ball->r - ball->prev_r) * alpha_t;
+        float angle = ball->prev_angle + (ball->angle - ball->prev_angle) * alpha_t;
+        float cx = lx * scale_x;
+        float cy = ly * scale_y;
+        float radius = lr * (scale_x + scale_y) * 0.5f;
+        if (radius < 0.5f)
+            continue;
+
+        int root = render_ball_root(scene, i);
+        int depth = render_ball_depth(scene, i);
+        int stack = render_ball_stack_size(scene, root);
+        bool complete = stack >= MAX_SNOWBALL_STACK;
+
+        float extent = radius * BALL_DAMAGE_PAD + 2.0f;
+        int bx0 = (int)floorf(cx - extent);
+        int by0 = (int)floorf(cy - extent);
+        int bx1 = (int)ceilf(cx + extent);
+        int by1 = (int)ceilf(cy + extent);
+        int x0 = bx0 > clip->x0 ? bx0 : clip->x0;
+        int y0 = by0 > clip->y0 ? by0 : clip->y0;
+        int x1 = bx1 < clip->x1 ? bx1 : clip->x1;
+        int y1 = by1 < clip->y1 ? by1 : clip->y1;
+        if (x0 >= x1 || y0 >= y1)
+            continue;
+
+        float px = 1.0f / radius;
+        float ca = cosf(angle);
+        float sa = sinf(angle);
+        static const float spots[3][3] = {
+            { -0.36f, 0.08f, 0.11f },
+            { 0.30f, -0.26f, 0.085f },
+            { 0.26f, 0.36f, 0.08f },
+        };
+
+        float edge = 1.0f + 0.6f / radius;
+        float edge2 = edge * edge;
+        for (int py = y0; py < y1; py++) {
+            float dy = ((float)py + 0.5f - cy) / radius;
+            uint32_t *row = b->pixels + (size_t)py * row_words;
+            for (int px_i = x0; px_i < x1; px_i++) {
+                float dx = ((float)px_i + 0.5f - cx) / radius;
+                float d2 = dx * dx + dy * dy;
+                float pr = 0.0f, pg = 0.0f, pb = 0.0f, pa = 0.0f;
+
+                if (d2 <= edge2) {
+                    float d = sqrtf(d2);
+                    float cover = (1.0f - d) * radius + 0.5f;
+                    if (cover < 0.0f)
+                        cover = 0.0f;
+                    else if (cover > 1.0f)
+                        cover = 1.0f;
+                    if (cover > 0.0f) {
+                        float z = d2 < 1.0f ? sqrtf(1.0f - d2) : 0.0f;
+                        float lit = dx * -0.42f + dy * -0.55f + z * 0.72f;
+                        if (lit < 0.0f)
+                            lit = 0.0f;
+                        else if (lit > 1.0f)
+                            lit = 1.0f;
+                        float shade = 0.24f + 0.76f * lit;
+                        float sr = 170.0f + (246.0f - 170.0f) * shade;
+                        float sg = 190.0f + (250.0f - 190.0f) * shade;
+                        float sb = 216.0f + (255.0f - 216.0f) * shade;
+
+                        if (!complete) {
+                            float rx = dx * ca + dy * sa;
+                            float ry = -dx * sa + dy * ca;
+                            float spot_cover = 0.0f;
+                            for (int s = 0; s < 3; s++) {
+                                float cov = circle_cover_norm(rx, ry, spots[s][0],
+                                                              spots[s][1], spots[s][2],
+                                                              px);
+                                if (cov > spot_cover)
+                                    spot_cover = cov;
+                            }
+                            if (spot_cover > 0.0f) {
+                                float mix = spot_cover * 0.50f;
+                                sr = sr * (1.0f - mix) + 108.0f * mix;
+                                sg = sg * (1.0f - mix) + 126.0f * mix;
+                                sb = sb * (1.0f - mix) + 152.0f * mix;
+                            }
+                        }
+                        pr = sr * cover;
+                        pg = sg * cover;
+                        pb = sb * cover;
+                        pa = cover;
+                    }
+                }
+
+                if (complete) {
+                    if (depth == 0) {
+                        for (int k = 0; k < 3; k++) {
+                            float by = -0.34f + (float)k * 0.32f;
+                            float cov = circle_cover_norm(dx, dy, 0.0f, by, 0.085f, px);
+                            ball_overlay_color(&pr, &pg, &pb, &pa, 42.0f, 46.0f, 58.0f,
+                                               cov);
+                        }
+                    } else if (depth == 1) {
+                        float arm_l = segment_cover_norm(dx, dy, -0.72f, -0.05f,
+                                                         -1.55f, -0.42f, 0.06f, px);
+                        float arm_r = segment_cover_norm(dx, dy, 0.72f, -0.05f,
+                                                         1.55f, -0.42f, 0.06f, px);
+                        ball_overlay_color(&pr, &pg, &pb, &pa, 96.0f, 68.0f, 46.0f,
+                                           arm_l > arm_r ? arm_l : arm_r);
+                        for (int k = 0; k < 3; k++) {
+                            float by = -0.26f + (float)k * 0.30f;
+                            float cov = circle_cover_norm(dx, dy, 0.0f, by, 0.085f, px);
+                            ball_overlay_color(&pr, &pg, &pb, &pa, 42.0f, 46.0f, 58.0f,
+                                               cov);
+                        }
+                    } else if (depth == 2) {
+                        float crown = rect_cover_norm(dx, dy, -0.31f, -1.38f,
+                                                      0.31f, -0.80f, px);
+                        ball_overlay_color(&pr, &pg, &pb, &pa, 40.0f, 44.0f, 56.0f,
+                                           crown);
+                        float band = rect_cover_norm(dx, dy, -0.32f, -0.98f,
+                                                     0.32f, -0.86f, px);
+                        ball_overlay_color(&pr, &pg, &pb, &pa, 190.0f, 54.0f, 58.0f,
+                                           band);
+                        float brim = rect_cover_norm(dx, dy, -0.56f, -0.86f,
+                                                     0.56f, -0.72f, px);
+                        ball_overlay_color(&pr, &pg, &pb, &pa, 40.0f, 44.0f, 56.0f,
+                                           brim);
+                        float eye_l = circle_cover_norm(dx, dy, -0.28f, -0.08f, 0.085f, px);
+                        float eye_r = circle_cover_norm(dx, dy, 0.28f, -0.08f, 0.085f, px);
+                        ball_overlay_color(&pr, &pg, &pb, &pa, 34.0f, 38.0f, 48.0f,
+                                           eye_l > eye_r ? eye_l : eye_r);
+                        float nose = segment_cover_norm(dx, dy, 0.02f, 0.10f,
+                                                        0.56f, 0.20f, 0.065f, px);
+                        ball_overlay_color(&pr, &pg, &pb, &pa, 244.0f, 148.0f, 50.0f,
+                                           nose);
+                    }
+                }
+
+                if (pa <= 0.0f)
+                    continue;
+                uint32_t a8 = (uint32_t)lroundf(pa * 255.0f);
+                if (a8 == 0)
+                    continue;
+                if (a8 > 255)
+                    a8 = 255;
+                uint32_t sr8 = (uint32_t)lroundf(pr);
+                uint32_t sg8 = (uint32_t)lroundf(pg);
+                uint32_t sb8 = (uint32_t)lroundf(pb);
+                if (sr8 > a8)
+                    sr8 = a8;
+                if (sg8 > a8)
+                    sg8 = a8;
+                if (sb8 > a8)
+                    sb8 = a8;
+                pile_blend_pixel(&row[px_i], a8, sr8, sg8, sb8);
+            }
+        }
+    }
+}
+
 /* ---------- Flake sprites ---------- */
 
 static void flake_render_pos(const Output *o, const Flake *f, float *x, float *y)
@@ -386,6 +673,8 @@ static void draw_scene_region(const Output *o, Buffer *b, const Rect *clip)
     if (o->app->cfg.count <= 0 || o->fullscreen)
         return;
     draw_piles_region(o, b, clip);
+    if (o->app->cfg.snowmen)
+        draw_balls_region(o, b, clip);
     const SnowScene *scene = &o->snow;
     for (int i = 0; i < scene->count; i++) {
         const Rect *box = &o->cur_boxes[i];

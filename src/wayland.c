@@ -415,7 +415,7 @@ static Output *create_output(App *app, const MonitorInfo *m, WlOutputGlobal *slo
         if (app->have_clients) {
             snow_set_clients(&o->snow, app->clients, app->client_count, o->name,
                              o->logical_x, o->logical_y, o->logical_w, o->logical_h,
-                             app->cfg.rounding);
+                             app->cfg.rounding, NULL);
         }
     }
 
@@ -558,6 +558,41 @@ static void drag_input_release(App *app, uint64_t now);
 static void apply_cursor_sample(App *app, uint64_t now, float x, float y, const char *monitor);
 static Output *find_output_by_name(App *app, const char *name);
 
+static bool output_bar_info(const App *app, const Output *o, BarInfo *bar)
+{
+    const BarConfig *bc = &app->bar_cfg;
+    if (!o->has_bar || !bc->valid || bc->height <= 0 ||
+        o->logical_w <= 0 || o->logical_h <= 0)
+        return false;
+
+    int available = o->logical_w - bc->margin_left - bc->margin_right;
+    if (available < 1)
+        available = o->logical_w;
+    int width = bc->width > 0 ? bc->width : available;
+    if (width > o->logical_w)
+        width = o->logical_w;
+    if (width <= 0)
+        return false;
+    int x = bc->margin_left + (available - width) / 2;
+    if (x < 0)
+        x = 0;
+    if (x + width > o->logical_w)
+        x = o->logical_w - width;
+
+    int height = bc->height > o->logical_h ? o->logical_h : bc->height;
+    int y = bc->bottom ? o->logical_h - bc->margin_bottom - height : bc->margin_top;
+    if (y < 0)
+        y = 0;
+    if (y + height > o->logical_h)
+        y = o->logical_h - height;
+
+    bar->x = x;
+    bar->y = y;
+    bar->width = width;
+    bar->height = height;
+    return true;
+}
+
 static void refresh_snow_clients(App *app)
 {
     if (!app->have_clients)
@@ -604,9 +639,11 @@ static void refresh_snow_clients(App *app)
     for (int i = 0; i < app->output_count; i++) {
         Output *o = app->outputs[i];
         if (o->snow.count > 0) {
+            BarInfo bar;
+            const BarInfo *bar_ptr = output_bar_info(app, o, &bar) ? &bar : NULL;
             snow_set_clients(&o->snow, eff, count, o->name, o->logical_x,
                              o->logical_y, o->logical_w, o->logical_h,
-                             app->cfg.rounding);
+                             app->cfg.rounding, bar_ptr);
         }
     }
 }
@@ -1095,6 +1132,16 @@ int wayland_reconcile_outputs(App *app)
         return -1;
     }
 
+    bool mon_has_waybar[MAX_OUTPUTS];
+    memset(mon_has_waybar, 0, sizeof(mon_has_waybar));
+    if (app->bar_cfg.valid) {
+        for (int i = 0; i < monitor_count && i < MAX_OUTPUTS; i++) {
+            bool present = false;
+            if (ipc_fetch_layer_present(monitors[i].name, "waybar", &present) == 0)
+                mon_has_waybar[i] = present;
+        }
+    }
+
     for (int i = 0; i < app->wl_output_count; i++) {
         WlOutputGlobal *slot = &app->wl_outputs[i];
         if (slot->used && slot->removed) {
@@ -1109,9 +1156,11 @@ int wayland_reconcile_outputs(App *app)
         Output *o = app->outputs[i];
         bool drop = o->wl_output_removed || o->close_requested;
         const MonitorInfo *m = NULL;
+        int mon_idx = -1;
         for (int j = 0; j < monitor_count; j++) {
             if (strcmp(monitors[j].name, o->name) == 0) {
                 m = &monitors[j];
+                mon_idx = j;
                 break;
             }
         }
@@ -1121,6 +1170,8 @@ int wayland_reconcile_outputs(App *app)
                    m->width != o->logical_w || m->height != o->logical_h) {
             drop = true;
         }
+        if (!drop && mon_idx >= 0)
+            o->has_bar = mon_has_waybar[mon_idx];
         if (!drop) {
             WlOutputGlobal *slot = find_wl_output_by_name(app, o->name);
             if (!slot || slot->obj != o->wl_output)
@@ -1154,6 +1205,14 @@ int wayland_reconcile_outputs(App *app)
             continue;
         Output *o = create_output(app, m, slot);
         if (o) {
+            o->has_bar = mon_has_waybar[i];
+            if (app->debug && app->bar_cfg.valid) {
+                BarInfo bar;
+                if (output_bar_info(app, o, &bar)) {
+                    fprintf(stderr, "mangosnow: bar on %s at %d,%d %dx%d\n",
+                            o->name, bar.x, bar.y, bar.width, bar.height);
+                }
+            }
             if (app->debug) {
                 fprintf(stderr, "mangosnow: output %s %dx%d at %d,%d scale %.4f\n",
                         o->name, o->logical_w, o->logical_h, o->logical_x, o->logical_y, o->scale);

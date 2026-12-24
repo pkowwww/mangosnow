@@ -13,6 +13,10 @@
 #define MAX_DEBRIS 192
 #define MAX_PILES 64
 #define PILE_DAMAGE_MAX 64
+#define MAX_SNOWBALLS 24
+#define MAX_SNOWBALL_STACK 3
+#define BALL_DAMAGE_PAD 1.75f
+#define BAR_PILE_KEY (-1)
 #define FIXED_DT (1.0 / 120.0)
 
 struct wl_display;
@@ -51,7 +55,26 @@ typedef struct {
     float melt;
     SnowLayer layer;
     float rounding;
+    bool snowmen;
 } Config;
+
+typedef struct {
+    bool valid;
+    bool bottom;
+    int height;
+    int width;
+    int margin_top;
+    int margin_bottom;
+    int margin_left;
+    int margin_right;
+} BarConfig;
+
+typedef struct {
+    int x;
+    int y;
+    int width;
+    int height;
+} BarInfo;
 
 typedef struct {
     char name[64];
@@ -226,6 +249,28 @@ typedef struct {
 } Pile;
 
 typedef struct {
+    bool active;
+    int support;
+    float x;
+    float y;
+    float prev_x;
+    float prev_y;
+    float r;
+    float prev_r;
+    float vx;
+    float angle;
+    float prev_angle;
+    float kick_cd;
+    uint64_t formed_order;
+    int dmg_x0;
+    int dmg_y0;
+    int dmg_x1;
+    int dmg_y1;
+    float dmg_angle;
+    bool dmg_valid;
+} Snowball;
+
+typedef struct {
     int width;
     int height;
     int count;
@@ -238,9 +283,17 @@ typedef struct {
     Rect pile_damage[PILE_DAMAGE_MAX];
     int pile_damage_count;
     bool pile_damage_overflow;
+    Snowball balls[MAX_SNOWBALLS];
+    int ball_count;
+    bool balls_started;
+    float ball_spawn_timer;
+    uint64_t snowman_seq;
     bool cursor_valid;
     float cursor_x;
     float cursor_y;
+    float cursor_prev_x;
+    float cursor_prev_y;
+    bool cursor_moved;
     float cursor_vx;
     float cursor_vy;
     float cursor_radius;
@@ -281,6 +334,7 @@ struct Output {
     bool frame_ready;
 
     bool fullscreen;
+    bool has_bar;
     bool was_active;
     uint64_t next_frame_ns;
     uint64_t last_sim_ns;
@@ -311,6 +365,7 @@ typedef struct {
 
 struct App {
     Config cfg;
+    BarConfig bar_cfg;
     bool debug;
     Sprites sprites;
 
@@ -377,6 +432,7 @@ struct App {
 void config_defaults(Config *cfg);
 bool config_load(Config *cfg, const char *path, bool explicit_path);
 const char *config_default_path(void);
+bool bar_config_load(BarConfig *bar);
 
 /* ipc.c */
 int ipc_connect(void);
@@ -386,6 +442,7 @@ int ipc_fetch_clients(ClientInfo *out, int max_count, int *count);
 int ipc_parse_clients(const char *line, ClientInfo *out, int max_count, int *count);
 int ipc_fetch_cursor(float *x, float *y, char *monitor, size_t monitor_cap);
 int ipc_parse_cursor(const char *line, float *x, float *y, char *monitor, size_t monitor_cap);
+int ipc_fetch_layer_present(const char *monitor, const char *name, bool *present);
 int ipc_watch_connect(void);
 void ipc_async_init(IpcAsync *req);
 void ipc_async_close(IpcAsync *req);
@@ -400,7 +457,7 @@ void snow_resize(SnowScene *scene, int width, int height);
 void snow_step(SnowScene *scene, const Config *cfg, float dt, double time);
 void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
                       const char *monitor, int origin_x, int origin_y, int logical_w,
-                      int logical_h, float rounding);
+                      int logical_h, float rounding, const BarInfo *bar);
 float snow_pile_height_at(const Pile *pile, float x);
 bool snow_pile_open_at(const Pile *pile, float x);
 void snow_set_cursor(SnowScene *scene, bool valid, float x, float y, float vx, float vy);
