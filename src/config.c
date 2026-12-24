@@ -163,12 +163,14 @@ static bool option_set(Config *cfg, const char *key, const char *value, const ch
     return true;
 }
 
-bool config_apply_override(Config *cfg, const char *pair)
+/* Applies one 'KEY = VALUE' pair as an override. 'where' names the source in
+ * error messages, e.g. "--set" or the CLI flag it came from ("--count"). */
+bool config_apply_override_where(Config *cfg, const char *pair, const char *where)
 {
     char buf[256];
 
     if (strlen(pair) >= sizeof(buf)) {
-        fprintf(stderr, "mangosnow: --set: value too long\n");
+        fprintf(stderr, "mangosnow: %s: value too long\n", where);
         return false;
     }
     strcpy(buf, pair);
@@ -176,17 +178,22 @@ bool config_apply_override(Config *cfg, const char *pair)
     char *text = trim(buf);
     char *eq = strchr(text, '=');
     if (!eq) {
-        fprintf(stderr, "mangosnow: --set '%s': expected 'key = value'\n", pair);
+        fprintf(stderr, "mangosnow: %s '%s': expected 'key = value'\n", where, pair);
         return false;
     }
     *eq = '\0';
     char *key = trim(text);
     char *value = trim(eq + 1);
     if (*key == '\0' || *value == '\0') {
-        fprintf(stderr, "mangosnow: --set '%s': empty key or value\n", pair);
+        fprintf(stderr, "mangosnow: %s '%s': empty key or value\n", where, pair);
         return false;
     }
-    return option_set(cfg, key, value, "--set");
+    return option_set(cfg, key, value, where);
+}
+
+bool config_apply_override(Config *cfg, const char *pair)
+{
+    return config_apply_override_where(cfg, pair, "--set");
 }
 
 void config_print(const Config *cfg)
