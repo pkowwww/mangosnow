@@ -10,12 +10,12 @@
 #define MAX_FLAKES 5000
 #define MAX_CLIENTS 256
 #define BUFFERS_PER_OUTPUT 2
-#define MAX_DEBRIS 192
+#define MAX_DEBRIS 320
 #define MAX_PILES 64
 #define PILE_DAMAGE_MAX 64
 #define MAX_SNOWBALLS 24
 #define MAX_SNOWBALL_STACK 3
-#define BALL_DAMAGE_PAD 1.75f
+#define BALL_DAMAGE_PAD 1.06f
 #define BAR_PILE_KEY (-1)
 #define FIXED_DT (1.0 / 120.0)
 
@@ -225,6 +225,7 @@ typedef struct {
     float drag_x;
     float drag_y;
     float life;
+    float area;
     float land_offset;
     float land_age;
     int pile_key;
@@ -261,16 +262,12 @@ typedef struct {
     float prev_r;
     float vx;
     float vy;
-    float angle;
-    float prev_angle;
-    float kick_cd;
     bool airborne;
     uint64_t formed_order;
     int dmg_x0;
     int dmg_y0;
     int dmg_x1;
     int dmg_y1;
-    float dmg_angle;
     bool dmg_valid;
 } Snowball;
 
@@ -290,7 +287,6 @@ typedef struct {
     Snowball balls[MAX_SNOWBALLS];
     int ball_count;
     bool balls_started;
-    float ball_spawn_timer;
     uint64_t snowman_seq;
     int held_ball;
     float held_grab_dx;
