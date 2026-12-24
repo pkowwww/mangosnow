@@ -574,7 +574,7 @@ static bool pile_reopen(SnowScene *scene, Pile *pile, const float *seg_s,
 
 static void pile_rebuild(SnowScene *scene, Pile *pile, float nx, float ny, float nwidth,
                          int ncount, float nmax, const float *seg_s, const float *seg_e,
-                         int seg_count, bool keep_y)
+                         int seg_count, bool keep_snow)
 {
     int ocount = pile->count;
     float *obins = pile->bins;
@@ -594,7 +594,7 @@ static void pile_rebuild(SnowScene *scene, Pile *pile, float nx, float ny, float
     }
     pile_calc_open(nx, ncount, seg_s, seg_e, seg_count, nopen);
 
-    if (keep_y) {
+    if (keep_snow) {
         int shift = (int)llroundf((nx - pile->x) / PILE_BIN);
         for (int i = 0; i < ocount; i++) {
             float h = obins[i];
@@ -694,10 +694,16 @@ static void place_pile(SnowScene *scene, int key, float x, float y, float width,
         return;
     }
 
-    bool moved = fabsf(nx - pile->x) > 0.001f || fabsf(y - pile->y) > 0.001f;
+    bool was_present = pile->present;
+    float old_y = pile->y;
+    bool moved_up = was_present && y < old_y - 0.001f;
+    bool small_down = was_present && !moved_up && y - old_y <= 4.0f;
+    bool keep_snow = !was_present || moved_up || small_down;
+    float ny = small_down ? old_y : y;
+
+    bool moved = fabsf(nx - pile->x) > 0.001f || fabsf(ny - old_y) > 0.001f;
     bool resized = ncount != pile->count || fabsf(pile->width - nwidth) > 0.001f;
     bool height_changed = fabsf(pile->max_height - max_height) > 0.01f;
-    bool was_present = pile->present;
 
     if (!moved && !resized && !height_changed && was_present) {
         if (pile_reopen(scene, pile, seg_s, seg_e, seg_count))
@@ -708,10 +714,8 @@ static void place_pile(SnowScene *scene, int key, float x, float y, float width,
     if (was_present)
         pile_add_damage(scene, pile);
 
-    bool keep_y = !was_present || fabsf(y - pile->y) <= 4.0f;
-    float ny = (was_present && keep_y) ? pile->y : y;
     pile_rebuild(scene, pile, nx, ny, nwidth, ncount, max_height, seg_s, seg_e, seg_count,
-                 keep_y);
+                 keep_snow);
     if (!pile->present) {
         pile->present = true;
         pile->reveal = 0.0f;
@@ -1800,6 +1804,13 @@ void snow_resize(SnowScene *scene, int width, int height)
     }
 }
 
+static int flake_layer_cmp(const void *a, const void *b)
+{
+    const Flake *fa = a;
+    const Flake *fb = b;
+    return (int)fa->layer - (int)fb->layer;
+}
+
 /* Grows or shrinks the flake array without touching piles or snowballs, so a
  * SIGHUP config reload can change the count live. Shrinking only moves the
  * end of the used range (the allocation is kept for a later regrow). */
@@ -1823,6 +1834,9 @@ void snow_set_count(SnowScene *scene, int count)
     for (int i = scene->count; i < count; i++)
         spawn_flake(&scene->flakes[i], scene, true, -1);
     scene->count = count;
+    /* Keep far flakes before near ones, like snow_init() does, so newly
+     * added flakes do not change the draw order of existing layers. */
+    qsort(scene->flakes, (size_t)count, sizeof(Flake), flake_layer_cmp);
 }
 
 void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
