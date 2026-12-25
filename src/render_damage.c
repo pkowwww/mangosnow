@@ -206,6 +206,29 @@ static void frame_done(void *data, struct wl_callback *callback, uint32_t time_m
     if (o->frame_cb == callback)
         o->frame_cb = NULL;
     o->frame_ready = true;
+
+    /* Frame callbacks arrive at display vblank. Render immediately when the
+     * configured cap is at or above the refresh rate; for lower caps skip
+     * whole vblanks with a fractional accumulator so the long-term rate
+     * matches cfg.fps without drifting past a vblank deadline. */
+    uint64_t now = monotonic_ns();
+    o->next_frame_ns = now;
+    int fps = o->app->cfg.fps > 0 ? o->app->cfg.fps : 60;
+    uint64_t period = (uint64_t)1000000000 / (uint64_t)fps;
+    uint64_t refresh = o->refresh_ns > 0 ? o->refresh_ns : (uint64_t)16666667;
+    if (period > refresh) {
+        double extra = (double)(period - refresh) / (double)refresh;
+        o->pace_acc += extra;
+        int skips = (int)o->pace_acc;
+        if (skips > 0) {
+            if (skips > 1000)
+                skips = 1000;
+            o->pace_acc -= (double)skips;
+            o->next_frame_ns = now + (uint64_t)skips * refresh + refresh / 16u;
+        }
+    } else {
+        o->pace_acc = 0.0;
+    }
     wl_callback_destroy(callback);
 }
 
@@ -215,9 +238,9 @@ static const struct wl_callback_listener frame_listener = {
 
 static bool render_full(Output *o, Buffer *b)
 {
-    memset(b->pixels, 0, b->size);
-    Rect full = {.x0 = 0, .y0 = 0, .x1 = o->buf_w, .y1 = o->buf_h};
-    draw_scene_region(o, b, &full);
+    render_scene_full(o, b);
+    Rect full = {0, 0, b->width, b->height};
+    present_rect(b, &full);
     b->full_dirty = false;
     b->pile_rect_count = 0;
     return true;
@@ -244,31 +267,45 @@ bool render_commit(Output *o, uint64_t now_ns)
 
     if (target->full_dirty) {
         render_full(o, target);
-        Rect full_rect = {0, 0, target->width, target->height};
-        present_rect(target, &full_rect);
         wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
     } else if (o->damage_rects && o->cur_boxes) {
         Rect *rects = o->damage_rects;
         int count = 0;
-        for (int index = 0; index < capacity; index++)
+        bool full_damage = false;
+        for (int index = 0; index < capacity; index++) {
             damage_add_flake(o, rects, &count, target->boxes, index);
-        for (int i = 0; i < target->pile_rect_count; i++)
-            damage_add_box(o, rects, &count, target->pile_rects[i],
-                           DAMAGE_MERGE_AREA);
+            if (count > DAMAGE_DIRECT_MAX) {
+                full_damage = true;
+                break;
+            }
+        }
+        if (!full_damage) {
+            for (int i = 0; i < target->pile_rect_count; i++) {
+                damage_add_box(o, rects, &count, target->pile_rects[i],
+                               DAMAGE_MERGE_AREA);
+                if (count > DAMAGE_DIRECT_MAX) {
+                    full_damage = true;
+                    break;
+                }
+            }
+        }
         target->pile_rect_count = 0;
 
-        bool full_damage = count > DAMAGE_DIRECT_MAX;
-        for (int i = 0; i < count; i++) {
-            Rect r = rects[i];
-            clear_region(target, &r);
-            draw_scene_region(o, target, &r);
-            present_rect(target, &r);
-            if (!full_damage)
+        if (full_damage) {
+            /* Many small damage boxes are cheaper to replace with one
+             * parallel full redraw than with hundreds of clipped passes. */
+            render_full(o, target);
+            wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
+        } else {
+            for (int i = 0; i < count; i++) {
+                Rect r = rects[i];
+                clear_region(target, &r);
+                draw_scene_region(o, target, &r);
+                present_rect(target, &r);
                 wl_surface_damage_buffer(o->surface, r.x0, r.y0, r.x1 - r.x0,
                                          r.y1 - r.y0);
+            }
         }
-        if (full_damage)
-            wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
     }
     if (capacity > 0 && o->cur_boxes && target->boxes) {
         memcpy(target->boxes, o->cur_boxes, (size_t)capacity * sizeof(Rect));
@@ -307,7 +344,7 @@ bool render_commit_transparent(Output *o)
     if (!target)
         return false;
 
-    memset(target->pixels, 0, target->size);
+    clear_buffer(target);
     Rect full_rect = {0, 0, target->width, target->height};
     present_rect(target, &full_rect);
     target->full_dirty = true;

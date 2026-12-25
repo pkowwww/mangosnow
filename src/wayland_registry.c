@@ -42,12 +42,12 @@ static void wl_output_geometry(void *data, struct wl_output *wl_output, int32_t 
 static void wl_output_mode(void *data, struct wl_output *wl_output, uint32_t flags,
                            int32_t width, int32_t height, int32_t refresh)
 {
-    (void)data;
     (void)wl_output;
-    (void)flags;
     (void)width;
     (void)height;
-    (void)refresh;
+    WlOutputGlobal *slot = data;
+    if ((flags & WL_OUTPUT_MODE_CURRENT) && refresh > 0)
+        slot->refresh_mhz = refresh;
 }
 
 static void wl_output_done(void *data, struct wl_output *wl_output)

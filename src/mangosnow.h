@@ -41,6 +41,7 @@ struct gbm_bo;
 
 typedef struct App App;
 typedef struct Output Output;
+typedef struct ThreadPool ThreadPool;
 
 typedef enum {
     SNOW_LAYER_BACKGROUND = 0,
@@ -347,6 +348,8 @@ struct Output {
     bool has_bar;
     bool was_active;
     uint64_t next_frame_ns;
+    uint64_t refresh_ns;
+    double pace_acc;
     uint64_t last_sim_ns;
     double accum;
     double sim_time;
@@ -369,6 +372,7 @@ typedef struct {
     bool removed;
     struct wl_output *obj;
     char name[64];
+    int32_t refresh_mhz;
     bool has_name;
     bool done;
 } WlOutputGlobal;
@@ -394,6 +398,7 @@ struct App {
     ConfigWatch cfg_watch;
     bool debug;
     Sprites sprites;
+    ThreadPool *pool;
 
     struct wl_display *display;
     struct wl_registry *registry;

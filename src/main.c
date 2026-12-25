@@ -1,4 +1,5 @@
 #include "mangosnow.h"
+#include "thread_pool.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -244,8 +245,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "mangosnow: watching config '%s' for changes\n", app.config_path);
 
     render_init();
+    app.pool = thread_pool_create(0);
     if (!sprites_init(&app.sprites)) {
         fprintf(stderr, "mangosnow: failed to pre-render sprites\n");
+        thread_pool_destroy(app.pool);
         return 1;
     }
 
@@ -261,11 +264,13 @@ int main(int argc, char **argv)
     if (wayland_init(&app) < 0) {
         wayland_shutdown(&app);
         sprites_free(&app.sprites);
+        thread_pool_destroy(app.pool);
         return 1;
     }
     if (wayland_reconcile_outputs(&app) < 0) {
         wayland_shutdown(&app);
         sprites_free(&app.sprites);
+        thread_pool_destroy(app.pool);
         return 1;
     }
     if (app.output_count == 0)
@@ -274,5 +279,6 @@ int main(int argc, char **argv)
     wayland_run(&app);
     wayland_shutdown(&app);
     sprites_free(&app.sprites);
+    thread_pool_destroy(app.pool);
     return 0;
 }

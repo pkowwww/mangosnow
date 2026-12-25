@@ -140,7 +140,7 @@ static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
     float px = 1.0f / radius;
     float edge = 1.0f + 0.6f * px;
     float edge2 = edge * edge;
-    size_t row_words = (size_t)b->width;
+    size_t row_words = buffer_row_words(b);
 
     for (int py = y0; py < y1; py++) {
         float dy = ((float)py + 0.5f - cy) * px;
@@ -211,14 +211,14 @@ static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
                 }
             }
 
-            uint32_t a8 = (uint32_t)lroundf(pa * 255.0f);
+            uint32_t a8 = fast_round_u32(pa * 255.0f);
             if (a8 == 0)
                 continue;
             if (a8 > 255)
                 a8 = 255;
-            uint32_t sr8 = (uint32_t)lroundf(pr);
-            uint32_t sg8 = (uint32_t)lroundf(pg);
-            uint32_t sb8 = (uint32_t)lroundf(pb);
+            uint32_t sr8 = fast_round_u32(pr);
+            uint32_t sg8 = fast_round_u32(pg);
+            uint32_t sb8 = fast_round_u32(pb);
             if (sr8 > a8)
                 sr8 = a8;
             if (sg8 > a8)
