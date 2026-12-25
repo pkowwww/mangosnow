@@ -31,3 +31,24 @@ jobs:
         with:
           name: mangosnow
           path: build/mangosnow
+
+  arch-package:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git meson ninja wayland-protocols cjson mesa libdrm
+          useradd -m builder
+
+      - uses: actions/checkout@v5
+
+      - name: build package
+        run: |
+          chown -R builder:builder .
+          su -s /bin/bash builder -c 'cd packaging/arch && makepkg --noconfirm --cleanbuild'
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mangosnow-arch
+          path: packaging/arch/*.pkg.tar.zst

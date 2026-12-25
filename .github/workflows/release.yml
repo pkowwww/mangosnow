@@ -11,12 +11,18 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      exists: ${{ steps.check.outputs.exists }}
     steps:
       - uses: actions/checkout@v5
 
       - name: read version from meson.build
+        id: version
         run: |
-          echo "VERSION=$(grep -m1 "version :" meson.build | sed "s/.*version : '\([^']*\)'.*/\1/")" >> "$GITHUB_ENV"
+          VERSION=$(grep -m1 "version :" meson.build | sed "s/.*version : '\([^']*\)'.*/\1/")
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: skip if release already exists
         id: check
@@ -51,3 +57,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --title "v${VERSION}" --generate-notes "mangosnow-${VERSION}-linux-x86_64.tar.gz"
+
+  arch-package:
+    needs: release
+    if: needs.release.outputs.exists != 'true'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git meson ninja wayland-protocols cjson mesa libdrm github-cli
+          useradd -m builder
+
+      - uses: actions/checkout@v5
+
+      - name: build package
+        run: |
+          chown -R builder:builder .
+          su -s /bin/bash builder -c 'cd packaging/arch && makepkg --noconfirm --cleanbuild'
+
+      - name: upload package to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "v${{ needs.release.outputs.version }}" packaging/arch/*.pkg.tar.zst --repo "$GITHUB_REPOSITORY" --clobber
