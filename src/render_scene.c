@@ -1,5 +1,6 @@
 #include "mangosnow.h"
 #include "render_internal.h"
+#include "thread_pool.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -31,6 +32,58 @@ void draw_scene_region(const Output *o, Buffer *b, const Rect *clip)
             continue;
         draw_flake_cached(o, b, &scene->debris[j], index, clip);
     }
+}
+
+typedef struct {
+    const Output *o;
+    Buffer *b;
+    int strip_h;
+} FullRenderJob;
+
+/* Clears and redraws one horizontal strip. Strips are independent pixel
+ * ranges, so workers never touch the same buffer rows. */
+static void render_strip(void *ctx, int task)
+{
+    const FullRenderJob *job = ctx;
+    const Output *o = job->o;
+    Buffer *b = job->b;
+    int y0 = task * job->strip_h;
+    int y1 = y0 + job->strip_h;
+    if (y1 > b->height)
+        y1 = b->height;
+    if (y0 >= y1)
+        return;
+
+    size_t row_bytes = (size_t)b->width * sizeof(uint32_t);
+    size_t row_words = buffer_row_words(b);
+    if ((size_t)b->stride == row_bytes) {
+        memset(b->pixels + (size_t)y0 * row_words, 0,
+               row_bytes * (size_t)(y1 - y0));
+    } else {
+        for (int y = y0; y < y1; y++)
+            memset(b->pixels + (size_t)y * row_words, 0, row_bytes);
+    }
+    Rect clip = {0, y0, b->width, y1};
+    draw_scene_region(o, b, &clip);
+}
+
+/* Full-frame redraw split into strips across the worker pool. */
+void render_scene_full(const Output *o, Buffer *b)
+{
+    if (!b || b->width <= 0 || b->height <= 0 || !b->pixels)
+        return;
+    int workers = thread_pool_worker_count(o->app->pool) + 1;
+    int target_strips = workers * 4;
+    if (target_strips < 1)
+        target_strips = 1;
+    int strip_h = (b->height + target_strips - 1) / target_strips;
+    if (strip_h < 16)
+        strip_h = 16;
+    if (strip_h > b->height)
+        strip_h = b->height;
+    int strips = (b->height + strip_h - 1) / strip_h;
+    FullRenderJob job = {.o = o, .b = b, .strip_h = strip_h};
+    thread_pool_parallel_for(o->app->pool, strips, render_strip, &job);
 }
 
 int scene_capacity(const SnowScene *scene)

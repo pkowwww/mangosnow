@@ -1,5 +1,5 @@
 project('mangosnow', 'c',
-  version : '0.5.1',
+  version : '0.6.0',
   license : 'MIT',
   default_options : [
     'c_std=c11',
@@ -24,6 +24,7 @@ wayland_client = dependency('wayland-client')
 wayland_protocols = dependency('wayland-protocols')
 cjson = dependency('libcjson')
 math = cc.find_library('m', required : true)
+threads = dependency('threads')
 gbm = dependency('gbm')
 libdrm = dependency('libdrm')
 
@@ -67,11 +68,12 @@ core_sources = [
   'src/snow_piles.c',
   'src/snow_pile_physics.c',
   'src/snow_balls.c',
+  'src/thread_pool.c',
 ]
 
 core_lib = static_library('mangosnow_core', core_sources,
   include_directories : src_inc,
-  dependencies : [math],
+  dependencies : [math, threads],
 )
 
 sources = [
@@ -98,7 +100,7 @@ sources = [
 executable('mangosnow', sources,
   include_directories : src_inc,
   link_with : core_lib,
-  dependencies : [wayland_client, cjson, math, gbm, libdrm],
+  dependencies : [wayland_client, cjson, math, threads, gbm, libdrm],
   install : true,
 )
 
