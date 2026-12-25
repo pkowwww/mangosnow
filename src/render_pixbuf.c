@@ -38,7 +38,7 @@ void rect_union(Rect *dst, const Rect *src)
         dst->y1 = src->y1;
 }
 
-/* ---------- Pile rasteriser ---------- */
+/* ---------- Buffer helpers ---------- */
 
 void present_rect(Buffer *b, const Rect *r)
 {
@@ -53,9 +53,10 @@ void present_rect(Buffer *b, const Rect *r)
     size_t row_bytes = (size_t)(x1 - x0) * 4u;
     size_t offset = (size_t)x0 * 4u;
     const uint8_t *src = (const uint8_t *)b->pixels;
+    const size_t src_stride = buffer_row_words(b) * sizeof(uint32_t);
     for (int y = y0; y < y1; y++) {
         memcpy(b->dmabuf + (size_t)y * (size_t)b->dmabuf_stride + offset,
-               src + (size_t)y * (size_t)b->stride + offset, row_bytes);
+               src + (size_t)y * src_stride + offset, row_bytes);
     }
 }
 
@@ -64,11 +65,23 @@ void clear_region(Buffer *b, const Rect *r)
     int width = r->x1 - r->x0;
     if (width <= 0)
         return;
-    size_t row_words = (size_t)b->width;
+    size_t row_words = buffer_row_words(b);
     for (int y = r->y0; y < r->y1; y++) {
         uint32_t *row = b->pixels + (size_t)y * row_words + (size_t)r->x0;
         memset(row, 0, (size_t)width * sizeof(uint32_t));
     }
+}
+
+void clear_buffer(Buffer *b)
+{
+    size_t row_bytes = (size_t)b->width * sizeof(uint32_t);
+    if ((size_t)b->stride == row_bytes) {
+        memset(b->pixels, 0, row_bytes * (size_t)b->height);
+        return;
+    }
+    size_t row_words = buffer_row_words(b);
+    for (int y = 0; y < b->height; y++)
+        memset(b->pixels + (size_t)y * row_words, 0, row_bytes);
 }
 
 int64_t rect_area(const Rect *r)

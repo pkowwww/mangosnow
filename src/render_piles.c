@@ -28,7 +28,7 @@ static float pile_smoothed_height(const Pile *pile, int i)
     return 0.25f * before + 0.5f * at_i + 0.25f * after;
 }
 
-static float pile_boundary_height(const Pile *pile, int k)
+static inline float pile_boundary_height(const Pile *pile, int k)
 {
     bool walled = pile->key == 0;
     if (pile->count <= 0)
@@ -96,7 +96,7 @@ void draw_piles_region(const Output *o, Buffer *b, const Rect *clip)
         int iy0 = bounds.y0 > clip->y0 ? bounds.y0 : clip->y0;
         int iy1 = bounds.y1 < clip->y1 ? bounds.y1 : clip->y1;
 
-        size_t row_words = (size_t)b->width;
+        size_t row_words = buffer_row_words(b);
         int cached_k = 0;
         float bound0 = 0.0f;
         float bound1 = 0.0f;
@@ -147,7 +147,7 @@ void draw_piles_region(const Output *o, Buffer *b, const Rect *clip)
                 else if (shade > 1.0f)
                     shade = 1.0f;
                 float alpha = cover * base_opacity;
-                uint32_t a = (uint32_t)lroundf(alpha * 255.0f);
+                uint32_t a = fast_round_u32(alpha * 255.0f);
                 if (a == 0)
                     continue;
                 if (a > 255)
@@ -155,9 +155,9 @@ void draw_piles_region(const Output *o, Buffer *b, const Rect *clip)
                 float r = 250.0f + (198.0f - 250.0f) * shade;
                 float g = 247.0f + (191.0f - 247.0f) * shade;
                 float bv = 242.0f + (182.0f - 242.0f) * shade;
-                uint32_t sr = (uint32_t)lroundf(r * alpha);
-                uint32_t sg = (uint32_t)lroundf(g * alpha);
-                uint32_t sb = (uint32_t)lroundf(bv * alpha);
+                uint32_t sr = fast_round_u32(r * alpha);
+                uint32_t sg = fast_round_u32(g * alpha);
+                uint32_t sb = fast_round_u32(bv * alpha);
                 pile_blend_pixel(&b->pixels[(size_t)py * row_words + (size_t)px], a, sr, sg, sb);
             }
         }

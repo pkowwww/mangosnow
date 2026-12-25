@@ -198,6 +198,7 @@ bool output_prepare_buffers(Output *o)
     }
     o->frame_ready = (o->frame_cb == NULL);
     o->next_frame_ns = 0;
+    o->pace_acc = 0.0;
     o->last_sim_ns = 0;
     return true;
 }
@@ -220,6 +221,9 @@ static Output *create_output(App *app, const MonitorInfo *m, WlOutputGlobal *slo
     o->scale = m->scale > 0.1 ? m->scale : 1.0;
     o->frame_ready = false;
     o->next_frame_ns = 0;
+    o->pace_acc = 0.0;
+    if (slot->refresh_mhz > 0)
+        o->refresh_ns = (uint64_t)1000000000000ULL / (uint64_t)slot->refresh_mhz;
 
     uint64_t seed = ((uint64_t)name_hash(m->name) << 32) | 0x9e3779b9u;
     snow_init(&o->snow, m->width, m->height, app->cfg.count, seed);
