@@ -35,7 +35,12 @@ void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int index,
     if (x0 >= x1 || y0 >= y1)
         return;
 
-    int alpha = (int)lroundf(f->alpha * 255.0f);
+    float twinkle = 1.0f;
+    if (!f->debris && f->sway_rate > 0.0f) {
+        float phase = (float)o->sim_time * f->sway_rate * 1.7f + f->phase * 3.1f;
+        twinkle = 0.88f + 0.12f * sinf(phase);
+    }
+    int alpha = (int)lroundf(f->alpha * twinkle * 255.0f);
     if (alpha <= 0)
         return;
     if (alpha > 255)

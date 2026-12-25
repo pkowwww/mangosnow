@@ -152,9 +152,9 @@ void draw_piles_region(const Output *o, Buffer *b, const Rect *clip)
                     continue;
                 if (a > 255)
                     a = 255;
-                float r = 244.0f + (190.0f - 244.0f) * shade;
-                float g = 249.0f + (214.0f - 249.0f) * shade;
-                float bv = 255.0f + (247.0f - 255.0f) * shade;
+                float r = 250.0f + (198.0f - 250.0f) * shade;
+                float g = 247.0f + (191.0f - 247.0f) * shade;
+                float bv = 242.0f + (182.0f - 242.0f) * shade;
                 uint32_t sr = (uint32_t)lroundf(r * alpha);
                 uint32_t sg = (uint32_t)lroundf(g * alpha);
                 uint32_t sb = (uint32_t)lroundf(bv * alpha);

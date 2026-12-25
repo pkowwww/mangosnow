@@ -3,9 +3,9 @@
 
 #include "mangosnow.h"
 
-#define SNOW_R 244u
-#define SNOW_G 249u
-#define SNOW_B 255u
+#define SNOW_R 250u
+#define SNOW_G 247u
+#define SNOW_B 242u
 
 #define PILE_FEATHER 1.6f
 #define PILE_SHADE_DEPTH 14.0f

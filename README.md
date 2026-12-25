@@ -35,16 +35,22 @@ to follow window dragging (super + left mouse), mangosnow reads `/dev/input`, so
 `~/.config/mangosnow/config`:
 
 ```ini
+preset = normal  # calm | normal | blizzard (keys below override it)
 count = 300      # number of snowflakes
-wind = 12        # pixels/second
+wind = 12        # base wind in pixels/second
+wind_gust = 8    # wind gust amplitude in pixels/second
 fps = 60
 melt = 300       # seconds for lying snow to melt
 layer = overlay  # background | bottom | top | overlay
 rounding = 0     # window corner radius
+depth_layers = 3 # parallax layers: 1..3
 snowmen = off    # snowmen and snowballs
 ```
 
-changes apply on save (or `killall -HUP mangosnow`). only `layer` needs a restart. command-line flags always beat the file.
+presets set `count`, `wind`, `wind_gust` and `melt`. keys that come after the
+preset override it, and command-line flags always beat the file (for example
+`mangosnow --preset blizzard --count 500`). changes apply on save (or
+`killall -HUP mangosnow`). only `layer` needs a restart.
 
 ## thanks
 

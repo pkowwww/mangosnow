@@ -15,10 +15,12 @@ static void test_defaults(void)
 
     TEST_CHECK_INT(cfg.count, 300);
     TEST_CHECK_NEAR(cfg.wind, 12.0, 0.0001);
+    TEST_CHECK_NEAR(cfg.wind_gust, 8.0, 0.0001);
     TEST_CHECK_INT(cfg.fps, 60);
     TEST_CHECK_NEAR(cfg.melt, 300.0, 0.0001);
     TEST_CHECK_INT(cfg.layer, SNOW_LAYER_OVERLAY);
     TEST_CHECK_NEAR(cfg.rounding, 0.0, 0.0001);
+    TEST_CHECK_INT(cfg.depth_layers, 3);
     TEST_CHECK(cfg.snowmen == false);
 }
 
@@ -42,6 +44,22 @@ static void test_override_aliases_and_limits(void)
     TEST_CHECK_NEAR(cfg.wind, 500.0, 0.0001);
     TEST_CHECK(config_apply_override(&cfg, "wind = -9999"));
     TEST_CHECK_NEAR(cfg.wind, -500.0, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "wind_gust = 2.5"));
+    TEST_CHECK_NEAR(cfg.wind_gust, 2.5, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "gust = 0"));
+    TEST_CHECK_NEAR(cfg.wind_gust, 0.0, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "gust = 9999"));
+    TEST_CHECK_NEAR(cfg.wind_gust, 500.0, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "depth_layers = 1"));
+    TEST_CHECK_INT(cfg.depth_layers, 1);
+    TEST_CHECK(config_apply_override(&cfg, "depth_layers = 2"));
+    TEST_CHECK_INT(cfg.depth_layers, 2);
+    TEST_CHECK(config_apply_override(&cfg, "depth_layers = 3"));
+    TEST_CHECK_INT(cfg.depth_layers, 3);
+    TEST_CHECK(config_apply_override(&cfg, "depth_layers = 99"));
+    TEST_CHECK_INT(cfg.depth_layers, 3);
 
     TEST_CHECK(config_apply_override(&cfg, "fps = 144"));
     TEST_CHECK_INT(cfg.fps, 144);
@@ -104,6 +122,44 @@ static void test_override_aliases_and_limits(void)
     TEST_CHECK_INT(cfg.count, 7);
 }
 
+static void test_presets(void)
+{
+    Config cfg;
+    config_defaults(&cfg);
+    cfg.fps = 144;
+    cfg.layer = SNOW_LAYER_TOP;
+    cfg.depth_layers = 2;
+    cfg.snowmen = true;
+
+    TEST_CHECK(config_apply_override(&cfg, "preset = calm"));
+    TEST_CHECK_INT(cfg.count, 120);
+    TEST_CHECK_NEAR(cfg.wind, 6.0, 0.0001);
+    TEST_CHECK_NEAR(cfg.wind_gust, 3.0, 0.0001);
+    TEST_CHECK_NEAR(cfg.melt, 600.0, 0.0001);
+    TEST_CHECK_INT(cfg.fps, 144);
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_TOP);
+    TEST_CHECK_INT(cfg.depth_layers, 2);
+    TEST_CHECK(cfg.snowmen == true);
+
+    TEST_CHECK(config_apply_override(&cfg, "preset = \"blizzard\""));
+    TEST_CHECK_INT(cfg.count, 800);
+    TEST_CHECK_NEAR(cfg.wind, 34.0, 0.0001);
+    TEST_CHECK_NEAR(cfg.wind_gust, 22.0, 0.0001);
+    TEST_CHECK_NEAR(cfg.melt, 150.0, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "wind = 5"));
+    TEST_CHECK(config_apply_override(&cfg, "count = 42"));
+    TEST_CHECK_NEAR(cfg.wind, 5.0, 0.0001);
+    TEST_CHECK_INT(cfg.count, 42);
+    TEST_CHECK_NEAR(cfg.melt, 150.0, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "preset = 'normal'"));
+    TEST_CHECK_INT(cfg.count, 300);
+    TEST_CHECK_NEAR(cfg.wind, 12.0, 0.0001);
+    TEST_CHECK_NEAR(cfg.wind_gust, 8.0, 0.0001);
+    TEST_CHECK_NEAR(cfg.melt, 300.0, 0.0001);
+}
+
 static void test_override_errors_leave_config_unchanged(void)
 {
     Config cfg;
@@ -121,6 +177,15 @@ static void test_override_errors_leave_config_unchanged(void)
     TEST_CHECK(!config_apply_override(&cfg, "wind=nan"));
     TEST_CHECK(!config_apply_override(&cfg, "wind=inf"));
     TEST_CHECK(!config_apply_override(&cfg, "wind=abc"));
+    TEST_CHECK(!config_apply_override(&cfg, "wind_gust=-1"));
+    TEST_CHECK(!config_apply_override(&cfg, "gust=nan"));
+    TEST_CHECK(!config_apply_override(&cfg, "gust=abc"));
+    TEST_CHECK(!config_apply_override(&cfg, "depth_layers=0"));
+    TEST_CHECK(!config_apply_override(&cfg, "depth_layers=-2"));
+    TEST_CHECK(!config_apply_override(&cfg, "depth_layers=abc"));
+    TEST_CHECK(!config_apply_override(&cfg, "preset=storm"));
+    TEST_CHECK(!config_apply_override(&cfg, "preset="));
+    TEST_CHECK(!config_apply_override(&cfg, "preset=\"\""));
     TEST_CHECK(!config_apply_override(&cfg, "fps=0"));
     TEST_CHECK(!config_apply_override(&cfg, "fps=-5"));
     TEST_CHECK(!config_apply_override(&cfg, "fps=abc"));
@@ -168,12 +233,15 @@ static void test_load_file(void)
         "# comment\n"
         "; another comment\n"
         "\n"
+        "preset = blizzard\n"
         "  count = 250   # trailing comment\n"
         "wind = -7.5 ; also a comment\n"
+        "wind_gust = 4.5\n"
         "fps = 120\n"
         "melt = 60\n"
         "layer = top\n"
         "rounding = 8\n"
+        "depth_layers = 2\n"
         "snowmen = yes\n"
         "broken line without equals\n"
         "= missing key\n"
@@ -184,10 +252,12 @@ static void test_load_file(void)
     TEST_CHECK(config_load(&cfg, path, true));
     TEST_CHECK_INT(cfg.count, 250);
     TEST_CHECK_NEAR(cfg.wind, -7.5, 0.0001);
+    TEST_CHECK_NEAR(cfg.wind_gust, 4.5, 0.0001);
     TEST_CHECK_INT(cfg.fps, 30);
     TEST_CHECK_NEAR(cfg.melt, 60.0, 0.0001);
     TEST_CHECK_INT(cfg.layer, SNOW_LAYER_TOP);
     TEST_CHECK_NEAR(cfg.rounding, 8.0, 0.0001);
+    TEST_CHECK_INT(cfg.depth_layers, 2);
     TEST_CHECK(cfg.snowmen == true);
 
     TEST_CHECK(test_write_file(path, "count = 77\r\nsnowmen = off\r\n"));
@@ -367,28 +437,34 @@ static void test_print(void)
     TEST_CHECK_STR(out,
         "count = 300\n"
         "wind = 12\n"
+        "wind_gust = 8\n"
         "fps = 60\n"
         "melt = 300\n"
         "layer = overlay\n"
         "rounding = 0\n"
+        "depth_layers = 3\n"
         "snowmen = off\n");
 
     config_defaults(&cfg);
     TEST_CHECK(config_apply_override(&cfg, "count=5"));
     TEST_CHECK(config_apply_override(&cfg, "wind=-2.5"));
+    TEST_CHECK(config_apply_override(&cfg, "wind_gust=3.5"));
     TEST_CHECK(config_apply_override(&cfg, "fps=30"));
     TEST_CHECK(config_apply_override(&cfg, "melt=1.5"));
     TEST_CHECK(config_apply_override(&cfg, "layer=top"));
     TEST_CHECK(config_apply_override(&cfg, "rounding=4.5"));
+    TEST_CHECK(config_apply_override(&cfg, "depth_layers=2"));
     TEST_CHECK(config_apply_override(&cfg, "snowmen=on"));
     TEST_CHECK(capture_print(&cfg, out, sizeof(out)));
     TEST_CHECK_STR(out,
         "count = 5\n"
         "wind = -2.5\n"
+        "wind_gust = 3.5\n"
         "fps = 30\n"
         "melt = 1.5\n"
         "layer = top\n"
         "rounding = 4.5\n"
+        "depth_layers = 2\n"
         "snowmen = on\n");
 }
 
@@ -396,6 +472,7 @@ int main(void)
 {
     test_defaults();
     test_override_aliases_and_limits();
+    test_presets();
     test_override_errors_leave_config_unchanged();
     test_load_file();
     test_default_path();

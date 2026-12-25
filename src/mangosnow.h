@@ -52,10 +52,12 @@ typedef enum {
 typedef struct {
     int count;
     float wind;
+    float wind_gust;
     int fps;
     float melt;
     SnowLayer layer;
     float rounding;
+    int depth_layers;
     bool snowmen;
 } Config;
 
@@ -276,6 +278,7 @@ typedef struct {
     int width;
     int height;
     int count;
+    int depth_layers;
     Flake *flakes;
     Flake debris[MAX_DEBRIS];
     int debris_count;
@@ -486,6 +489,7 @@ void snow_init(SnowScene *scene, int width, int height, int count, uint64_t seed
 void snow_free(SnowScene *scene);
 void snow_resize(SnowScene *scene, int width, int height);
 void snow_set_count(SnowScene *scene, int count);
+void snow_set_depth_layers(SnowScene *scene, int layers);
 void snow_step(SnowScene *scene, const Config *cfg, float dt, double time);
 void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
                       const char *monitor, int origin_x, int origin_y, int logical_w,
