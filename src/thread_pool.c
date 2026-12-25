@@ -141,7 +141,9 @@ void thread_pool_parallel_for(ThreadPool *pool, int tasks, ThreadTaskFn fn, void
     pool->ctx = ctx;
     pool->task_count = tasks;
     atomic_store_explicit(&pool->next_task, 0, memory_order_relaxed);
-    pool->active = pool->worker_count;
+    /* The calling thread participates in run_tasks() below and decrements
+     * active just like every worker, so account for it here. */
+    pool->active = pool->worker_count + 1;
     pool->generation++;
     pthread_cond_broadcast(&pool->start_cv);
     pthread_mutex_unlock(&pool->mutex);
