@@ -163,18 +163,18 @@ static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
             else if (shade > 1.0f)
                 shade = 1.0f;
             shade *= 0.85f;
-            float sr = 250.0f + (205.0f - 250.0f) * shade;
-            float sg = 252.0f + (219.0f - 252.0f) * shade;
-            float sb = 255.0f + (234.0f - 255.0f) * shade;
+            float sr = 250.0f + (208.0f - 250.0f) * shade;
+            float sg = 247.0f + (202.0f - 247.0f) * shade;
+            float sb = 242.0f + (193.0f - 242.0f) * shade;
 
             if (d > 0.88f) {
                 float rim = (d - 0.88f) * (1.0f / 0.12f);
                 if (rim > 1.0f)
                     rim = 1.0f;
                 rim *= 0.34f;
-                sr = sr * (1.0f - rim) + 148.0f * rim;
-                sg = sg * (1.0f - rim) + 169.0f * rim;
-                sb = sb * (1.0f - rim) + 196.0f * rim;
+                sr = sr * (1.0f - rim) + 162.0f * rim;
+                sg = sg * (1.0f - rim) + 154.0f * rim;
+                sb = sb * (1.0f - rim) + 143.0f * rim;
             }
 
             float hx = dx + 0.32f;
@@ -184,8 +184,8 @@ static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
                 float hl = 1.0f - hd2 * (1.0f / 0.12f);
                 hl *= hl * 0.30f;
                 sr += (255.0f - sr) * hl;
-                sg += (255.0f - sg) * hl;
-                sb += (255.0f - sb) * hl;
+                sg += (253.0f - sg) * hl;
+                sb += (248.0f - sb) * hl;
             }
 
             float pr = sr * cover;
@@ -197,12 +197,12 @@ static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
                 if (depth == 1) {
                     float b0 = circle_cover_norm(dx, dy, 0.0f, -0.24f, 0.09f, px);
                     float b1 = circle_cover_norm(dx, dy, 0.0f, 0.22f, 0.09f, px);
-                    ball_overlay_color(&pr, &pg, &pb, &pa, 44.0f, 52.0f, 68.0f,
+                    ball_overlay_color(&pr, &pg, &pb, &pa, 60.0f, 48.0f, 38.0f,
                                        b0 > b1 ? b0 : b1);
                 } else if (depth == 2) {
                     float eye_l = circle_cover_norm(dx, dy, -0.27f, -0.14f, 0.09f, px);
                     float eye_r = circle_cover_norm(dx, dy, 0.27f, -0.14f, 0.09f, px);
-                    ball_overlay_color(&pr, &pg, &pb, &pa, 38.0f, 46.0f, 62.0f,
+                    ball_overlay_color(&pr, &pg, &pb, &pa, 52.0f, 42.0f, 32.0f,
                                        eye_l > eye_r ? eye_l : eye_r);
                     float nose = segment_cover_norm(dx, dy, 0.02f, 0.05f,
                                                     0.42f, 0.14f, 0.06f, px);
