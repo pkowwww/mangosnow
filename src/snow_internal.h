@@ -35,6 +35,7 @@ float rng_unit(uint64_t *state);
 float rng_range(uint64_t *state, float lo, float hi);
 float clamp_f(float v, float lo, float hi);
 float noise3(float x, float y, float z);
+float snow_wind_at(const Config *cfg, float time);
 void cursor_affect(bool has_cursor, float cursor_x, float cursor_y, float cursor_vx,
                    float cursor_vy, float cursor_radius, float dt, float fx, float fy,
                    float *vx, float *vy);

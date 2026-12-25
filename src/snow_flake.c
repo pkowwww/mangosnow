@@ -143,11 +143,18 @@ static SpriteShape pick_crystal(uint64_t *rng)
 void spawn_flake(Flake *f, SnowScene *scene, bool initial, int forced_layer)
 {
     uint64_t *rng = &scene->rng;
+    int layers = scene->depth_layers;
+    if (layers < 1 || layers > 3)
+        layers = 3;
     int layer;
     if (forced_layer >= 0) {
         layer = forced_layer;
         if (layer > 2)
             layer = 2;
+    } else if (layers == 1) {
+        layer = 1;
+    } else if (layers == 2) {
+        layer = rng_unit(rng) < 0.55f ? 0 : 2;
     } else {
         float pick = rng_unit(rng);
         layer = pick < 0.42f ? 0 : (pick < 0.80f ? 1 : 2);
