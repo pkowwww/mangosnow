@@ -58,16 +58,26 @@ protocol_sources = [
   gen_code.process(linux_dmabuf_xml),
 ]
 
-sources = [
-  'src/main.c',
+src_inc = include_directories('src')
+
+core_sources = [
   'src/config.c',
-  'src/ipc.c',
-  'src/input.c',
   'src/snow.c',
   'src/snow_flake.c',
   'src/snow_piles.c',
   'src/snow_pile_physics.c',
   'src/snow_balls.c',
+]
+
+core_lib = static_library('mangosnow_core', core_sources,
+  include_directories : src_inc,
+  dependencies : [math],
+)
+
+sources = [
+  'src/main.c',
+  'src/ipc.c',
+  'src/input.c',
   'src/sprites.c',
   'src/render.c',
   'src/render_pixbuf.c',
@@ -86,7 +96,10 @@ sources = [
 ] + protocol_sources
 
 executable('mangosnow', sources,
-  include_directories : include_directories('src'),
+  include_directories : src_inc,
+  link_with : core_lib,
   dependencies : [wayland_client, cjson, math, gbm, libdrm],
   install : true,
 )
+
+subdir('tests')
