@@ -109,11 +109,8 @@ static void ball_add_damage(SnowScene *scene, Snowball *b)
 
 static void ball_add_motion_damage(SnowScene *scene, Snowball *b)
 {
-    Rect cur;
-    ball_damage_rect(b->x, b->y, b->r, &cur);
-    if (b->dmg_valid && cur.x0 == b->dmg_x0 && cur.y0 == b->dmg_y0 &&
-        cur.x1 == b->dmg_x1 && cur.y1 == b->dmg_y1)
-        return;
+    /* Subpixel motion can alter anti-aliased edge pixels even when the
+     * integer damage bounds stay the same, so always report moved balls. */
     ball_add_damage(scene, b);
 }
 
@@ -265,6 +262,7 @@ static bool ball_try_mount(SnowScene *scene, int mover_idx, int target_idx)
     int top_idx = ball_stack_top(scene, target_root);
     const Snowball *top = &scene->balls[top_idx];
 
+    ball_add_damage(scene, mover);
     mover->support = top_idx;
     mover->vx = 0.0f;
     mover->vy = 0.0f;
@@ -282,6 +280,12 @@ static bool ball_try_mount(SnowScene *scene, int mover_idx, int target_idx)
             if (ball_root_index(scene, k) == target_root)
                 scene->balls[k].formed_order = scene->snowman_seq;
         }
+    }
+    /* Stacking changes the face/body drawing of the whole snowman. */
+    for (int k = 0; k < MAX_SNOWBALLS; k++) {
+        Snowball *b = &scene->balls[k];
+        if (b->active && ball_root_index(scene, k) == target_root)
+            ball_add_damage(scene, b);
     }
     return true;
 }
@@ -638,9 +642,8 @@ void snow_step_balls(SnowScene *scene, const Config *cfg, float dt)
         Snowball *b = &scene->balls[i];
         if (!b->active)
             continue;
-        bool moved = fabsf(b->x - b->prev_x) > 0.0005f ||
-                     fabsf(b->y - b->prev_y) > 0.0005f ||
-                     fabsf(b->r - b->prev_r) > 0.0005f;
+        bool moved = b->x != b->prev_x || b->y != b->prev_y ||
+                     b->r != b->prev_r;
         if (moved)
             ball_add_motion_damage(scene, b);
     }
