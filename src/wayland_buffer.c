@@ -9,12 +9,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <gbm.h>
 #include <drm_fourcc.h>
+#include <linux/udmabuf.h>
 
 #include "fractional-scale-v1-protocol.h"
 #include "linux-dmabuf-unstable-v1-protocol.h"
@@ -113,9 +115,99 @@ int create_shm_buffer(App *app, Buffer *b, int width, int height)
     return 0;
 }
 
+/* A udmabuf backed by a sealed memfd maps into the client as ordinary
+ * cacheable memory, so the software rasteriser can blend directly into the
+ * scan-out dmabuf without a shadow buffer or a per-frame copy. */
+static int create_udmabuf_buffer(App *app, Buffer *b, int width, int height)
+{
+    if (!app->dmabuf)
+        return -1;
+    size_t stride = (size_t)width * 4u;
+    size_t size = stride * (size_t)height;
+    /* udmabuf wants a page-aligned size, otherwise odd resolutions fall back
+     * to the slower gbm shadow path. The extra tail is never scanned out. */
+    long page = sysconf(_SC_PAGESIZE);
+    size_t map_size = size;
+    if (page > 1) {
+        size_t p = (size_t)page;
+        map_size = (size + p - 1u) & ~(p - 1u);
+    }
+    int memfd = memfd_create("mangosnow", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (memfd < 0)
+        return -1;
+    if (ftruncate(memfd, (off_t)map_size) < 0) {
+        close(memfd);
+        return -1;
+    }
+    if (fcntl(memfd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL) < 0) {
+        close(memfd);
+        return -1;
+    }
+    void *map = mmap(NULL, map_size, PROT_READ | PROT_WRITE, MAP_SHARED, memfd, 0);
+    if (map == MAP_FAILED) {
+        close(memfd);
+        return -1;
+    }
+    memset(map, 0, map_size);
+
+    int udev = open("/dev/udmabuf", O_RDWR | O_CLOEXEC);
+    if (udev < 0) {
+        munmap(map, map_size);
+        close(memfd);
+        return -1;
+    }
+    struct udmabuf_create create = {
+        .memfd = (uint32_t)memfd,
+        .flags = UDMABUF_FLAGS_CLOEXEC,
+        .offset = 0,
+        .size = map_size,
+    };
+    int fd = ioctl(udev, UDMABUF_CREATE, &create);
+    close(udev);
+    close(memfd);
+    if (fd < 0) {
+        munmap(map, map_size);
+        return -1;
+    }
+
+    struct zwp_linux_buffer_params_v1 *params =
+        zwp_linux_dmabuf_v1_create_params(app->dmabuf);
+    if (!params) {
+        close(fd);
+        munmap(map, map_size);
+        return -1;
+    }
+    zwp_linux_buffer_params_v1_add(params, fd, 0, 0, (uint32_t)stride, 0, 0);
+    struct wl_buffer *wl = zwp_linux_buffer_params_v1_create_immed(
+        params, width, height, DRM_FORMAT_ARGB8888, 0);
+    zwp_linux_buffer_params_v1_destroy(params);
+    close(fd);
+    if (!wl) {
+        munmap(map, map_size);
+        return -1;
+    }
+
+    memset(b, 0, sizeof(*b));
+    b->wl = wl;
+    b->pixels = map;
+    b->size = map_size;
+    b->width = width;
+    b->height = height;
+    b->stride = (int)stride;
+    b->busy = false;
+    b->full_dirty = true;
+    b->boxes = NULL;
+    wl_buffer_add_listener(wl, &buffer_listener, b);
+    return 0;
+}
+
 int create_dmabuf_buffer(App *app, Buffer *b, int width, int height)
 {
-    if (!app->dmabuf || !app->gbm)
+    if (!app->dmabuf)
+        return -1;
+    if (create_udmabuf_buffer(app, b, width, height) == 0)
+        return 0;
+    if (!app->gbm)
         return -1;
     struct gbm_bo *bo = gbm_bo_create(app->gbm, (uint32_t)width, (uint32_t)height,
                                       DRM_FORMAT_ARGB8888,
@@ -167,6 +259,9 @@ int create_dmabuf_buffer(App *app, Buffer *b, int width, int height)
         return -1;
     }
 
+    /* Software blending needs cacheable memory for read-modify-write, while
+     * the dmabuf mapping is write-combined. Render into a shadow buffer and
+     * copy only the damaged rects into the linear mapping. */
     size_t stride = (size_t)width * 4u;
     size_t size = stride * (size_t)height;
     uint32_t *shadow = calloc(1, size);

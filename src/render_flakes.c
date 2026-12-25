@@ -40,7 +40,7 @@ void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int index,
         float phase = (float)o->sim_time * f->sway_rate * 1.7f + f->phase * 3.1f;
         twinkle = 0.88f + 0.12f * sinf(phase);
     }
-    int alpha = (int)lroundf(f->alpha * twinkle * 255.0f);
+    int alpha = (int)fast_round_u32(f->alpha * twinkle * 255.0f);
     if (alpha <= 0)
         return;
     if (alpha > 255)
@@ -67,8 +67,8 @@ void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int index,
     int shift_y = frac_y > 0.0f ? -1 : 0;
     float fx = frac_x > 0.0f ? 1.0f - frac_x : 0.0f;
     float fy = frac_y > 0.0f ? 1.0f - frac_y : 0.0f;
-    uint32_t wx = (uint32_t)lroundf(fx * 256.0f);
-    uint32_t wy = (uint32_t)lroundf(fy * 256.0f);
+    uint32_t wx = fast_round_u32(fx * 256.0f);
+    uint32_t wy = fast_round_u32(fy * 256.0f);
     if (wx > 256)
         wx = 256;
     if (wy > 256)
@@ -83,7 +83,7 @@ void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int index,
     if (dst_x0 >= dst_x1 || dst_y0 >= dst_y1)
         return;
 
-    size_t row_words = (size_t)b->width;
+    size_t row_words = buffer_row_words(b);
     size_t sprite_size = (size_t)size;
     const uint8_t *alpha_map = sp->alpha;
     int lx_start = dst_x0 - base_x + shift_x;

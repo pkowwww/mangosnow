@@ -29,11 +29,24 @@ extern uint8_t tint_g[256];
 extern uint8_t tint_b[256];
 extern uint8_t inv_alpha[256];
 
+static inline size_t buffer_row_words(const Buffer *b)
+{
+    return (size_t)b->stride / 4u;
+}
+
+/* Rounds non-negative values to nearest like lroundf(), without a libm call
+ * in the per-pixel rasteriser loops. */
+static inline uint32_t fast_round_u32(float v)
+{
+    return (uint32_t)(v + 0.5f);
+}
+
 bool clip_rect(const Output *o, Rect *r);
 void rect_union(Rect *dst, const Rect *src);
 int64_t rect_area(const Rect *r);
 void present_rect(Buffer *b, const Rect *r);
 void clear_region(Buffer *b, const Rect *r);
+void clear_buffer(Buffer *b);
 
 void pile_blend_pixel(uint32_t *dst, uint32_t a, uint32_t sr, uint32_t sg, uint32_t sb);
 void draw_piles_region(const Output *o, Buffer *b, const Rect *clip);
@@ -41,6 +54,7 @@ void draw_balls_region(const Output *o, Buffer *b, const Rect *clip);
 void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int index,
                        const Rect *clip);
 void draw_scene_region(const Output *o, Buffer *b, const Rect *clip);
+void render_scene_full(const Output *o, Buffer *b);
 
 void flake_render_pos(const Output *o, const Flake *f, float *x, float *y);
 int scene_capacity(const SnowScene *scene);

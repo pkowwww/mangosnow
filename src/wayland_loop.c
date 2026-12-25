@@ -52,6 +52,7 @@ void output_tick(App *app, Output *o, uint64_t now)
         o->last_sim_ns = now;
         o->accum = 0.0;
         o->next_frame_ns = 0;
+        o->pace_acc = 0.0;
         render_mark_all_dirty(o);
     }
 
@@ -69,9 +70,6 @@ void output_tick(App *app, Output *o, uint64_t now)
     }
     snow_set_pointer(&o->snow, app->input_left_down, app->input_meta_down);
 
-    uint64_t fps = app->cfg.fps > 0 ? (uint64_t)app->cfg.fps : 60u;
-    uint64_t period = 1000000000ULL / fps;
-
     double elapsed = o->last_sim_ns ? (double)(now - o->last_sim_ns) / 1e9 : 0.0;
     if (elapsed > 0.25)
         elapsed = 0.25;
@@ -86,11 +84,8 @@ void output_tick(App *app, Output *o, uint64_t now)
     }
 
     render_sync_piles(o);
-    if (render_commit(o, now)) {
-        o->next_frame_ns = now + period;
-    } else if (!o->frame_cb) {
+    if (!render_commit(o, now) && !o->frame_cb)
         o->next_frame_ns = now + 2000000ULL;
-    }
 }
 
 bool any_output_active(const App *app)
