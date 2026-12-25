@@ -223,6 +223,7 @@ static Output *create_output(App *app, const MonitorInfo *m, WlOutputGlobal *slo
 
     uint64_t seed = ((uint64_t)name_hash(m->name) << 32) | 0x9e3779b9u;
     snow_init(&o->snow, m->width, m->height, app->cfg.count, seed);
+    snow_set_depth_layers(&o->snow, app->cfg.depth_layers);
     int capacity = MAX_FLAKES + MAX_DEBRIS;
     int damage_capacity = capacity * 3 + PILE_DAMAGE_MAX;
     o->cur_boxes = calloc((size_t)capacity, sizeof(Rect));

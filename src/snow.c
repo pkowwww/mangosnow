@@ -12,6 +12,7 @@ void snow_init(SnowScene *scene, int width, int height, int count, uint64_t seed
     scene->width = width;
     scene->height = height;
     scene->count = count;
+    scene->depth_layers = 3;
     scene->rng = seed ? seed : 0x9e3779b97f4a7c15ULL;
     if (count <= 0)
         return;
@@ -132,15 +133,37 @@ void snow_set_count(SnowScene *scene, int count)
     qsort(scene->flakes, (size_t)count, sizeof(Flake), flake_layer_cmp);
 }
 
+/* Reassigns all flakes when the configured number of parallax layers changes,
+ * so a live config reload takes effect immediately. */
+void snow_set_depth_layers(SnowScene *scene, int layers)
+{
+    if (layers < 1)
+        layers = 1;
+    else if (layers > 3)
+        layers = 3;
+    if (layers == scene->depth_layers)
+        return;
+    scene->depth_layers = layers;
+    if (scene->count <= 0 || !scene->flakes || scene->width <= 0 || scene->height <= 0)
+        return;
+    for (int i = 0; i < scene->count; i++)
+        spawn_flake(&scene->flakes[i], scene, true, -1);
+    qsort(scene->flakes, (size_t)scene->count, sizeof(Flake), flake_layer_cmp);
+}
+
+/* Slow, smoothly varying wind built from two octaves of Perlin noise. The
+ * amplitudes add up to 1, so gusts stay inside wind +/- wind_gust. */
+float snow_wind_at(const Config *cfg, float time)
+{
+    float gust = 0.75f * noise3(time * 0.21f, 11.7f, 3.3f) +
+                 0.25f * noise3(time * 0.63f, 5.1f, 8.2f);
+    return cfg->wind + cfg->wind_gust * gust;
+}
+
 void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
 {
     float t = (float)time;
-    float base = cfg->wind;
-    float slow = 0.65f + 0.35f * sinf(t * 0.13f + 0.4f);
-    float gust_env = 0.5f + 0.5f * sinf(t * 0.093f + 1.1f);
-    float gust = gust_env * gust_env *
-                 (0.65f * sinf(t * 0.37f + 0.2f) + 0.35f * sinf(t * 0.61f + 2.0f));
-    float wind = base * (slow + 0.85f * gust);
+    float wind = snow_wind_at(cfg, t);
     float span = (float)scene->width + MARGIN * 2.0f;
     float bottom = (float)scene->height + MARGIN;
     float radius = scene->cursor_radius > 0.0f ? scene->cursor_radius : 80.0f;

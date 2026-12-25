@@ -48,11 +48,13 @@ void app_reload_config(App *app)
     app->cfg = cfg;
 
     if (cfg.count != old.count || app->debug)
-        fprintf(stderr, "mangosnow: config reloaded (count %d -> %d, wind %g -> %g, fps %d -> %d, melt %g -> %g, rounding %g -> %g, snowmen %s)\n",
+        fprintf(stderr, "mangosnow: config reloaded (count %d -> %d, wind %g -> %g, wind_gust %g -> %g, fps %d -> %d, melt %g -> %g, depth_layers %d -> %d, rounding %g -> %g, snowmen %s)\n",
                 old.count, cfg.count,
                 (double)old.wind, (double)cfg.wind,
+                (double)old.wind_gust, (double)cfg.wind_gust,
                 old.fps, cfg.fps,
                 (double)old.melt, (double)cfg.melt,
+                old.depth_layers, cfg.depth_layers,
                 (double)old.rounding, (double)cfg.rounding,
                 cfg.snowmen ? "on" : "off");
 
@@ -60,6 +62,8 @@ void app_reload_config(App *app)
         Output *o = app->outputs[i];
         if (cfg.count != old.count)
             snow_set_count(&o->snow, cfg.count);
+        if (cfg.depth_layers != old.depth_layers)
+            snow_set_depth_layers(&o->snow, cfg.depth_layers);
         render_mark_all_dirty(o);
     }
     refresh_snow_clients(app);
@@ -74,8 +78,11 @@ static void print_usage(FILE *out, const char *argv0)
             "Options:\n"
             "  --config PATH      Read configuration from PATH\n"
             "  --set KEY=VALUE    Override a configuration option (repeatable)\n"
+            "  --preset NAME      Same as --set preset=NAME (calm|normal|blizzard)\n"
             "  --count N          Same as --set count=N\n"
             "  --wind F           Same as --set wind=F\n"
+            "  --wind-gust F      Same as --set wind_gust=F\n"
+            "  --depth-layers N   Same as --set depth_layers=N (1..3)\n"
             "  --fps N            Same as --set fps=N\n"
             "  --melt F           Same as --set melt=F\n"
             "  --layer NAME       Same as --set layer=NAME (background|bottom|top|overlay)\n"
@@ -87,7 +94,8 @@ static void print_usage(FILE *out, const char *argv0)
             "  -v, --version      Show version\n"
             "\n"
             "Command-line values override the config file and are re-applied on reload.\n"
-            "Configuration keys: count, wind, fps, melt, layer, rounding, snowmen.\n"
+            "Configuration keys: preset, count, wind, wind_gust, fps, melt, layer,\n"
+            "rounding, depth_layers, snowmen.\n"
             "Default file: ~/.config/mangosnow/config\n",
             argv0);
 }
@@ -98,8 +106,11 @@ static const struct {
     const char *flag;
     const char *key;
 } cli_flags[] = {
+    { "--preset", "preset" },
     { "--count", "count" },
     { "--wind", "wind" },
+    { "--wind-gust", "wind_gust" },
+    { "--depth-layers", "depth_layers" },
     { "--fps", "fps" },
     { "--melt", "melt" },
     { "--layer", "layer" },
