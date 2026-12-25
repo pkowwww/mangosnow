@@ -1,0 +1,27 @@
+# Maintainer: Pivozavr7 <187045146+pkowwww@users.noreply.github.com>
+
+pkgname=mangosnow
+pkgver=$(sed -n "s/^[[:space:]]*version : '\([^']*\)'.*/\1/p" "$startdir/../../meson.build" | head -n1)
+pkgrel=1
+pkgdesc="Snowfall overlay for the mango Wayland compositor"
+arch=('x86_64')
+url="https://github.com/pkowwww/mangosnow"
+license=('MIT')
+depends=('cjson' 'libdrm' 'mesa' 'wayland')
+makedepends=('meson' 'ninja' 'wayland-protocols')
+source=()
+sha256sums=()
+
+build() {
+  arch-meson "$startdir/../.." build
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir" --no-rebuild
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
