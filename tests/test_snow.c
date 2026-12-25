@@ -58,6 +58,30 @@ static void test_rng(void)
     TEST_CHECK(n >= -1.0f && n <= 1.0f);
 }
 
+static void test_wind(void)
+{
+    Config cfg;
+    config_defaults(&cfg);
+    cfg.wind = -9.5f;
+    cfg.wind_gust = 0.0f;
+    TEST_CHECK_NEAR(snow_wind_at(&cfg, 0.0f), -9.5, 0.0001);
+    TEST_CHECK_NEAR(snow_wind_at(&cfg, 123.4f), -9.5, 0.0001);
+
+    cfg.wind = 12.0f;
+    cfg.wind_gust = 8.0f;
+    bool varied = false;
+    for (int i = 0; i < 200; i++) {
+        float t = (float)i * 0.25f;
+        float w = snow_wind_at(&cfg, t);
+        TEST_CHECK(w >= 12.0f - 8.0f - 0.001f);
+        TEST_CHECK(w <= 12.0f + 8.0f + 0.001f);
+        if (fabsf(w - 12.0f) > 0.01f)
+            varied = true;
+    }
+    TEST_CHECK(varied);
+    TEST_CHECK_NEAR(snow_wind_at(&cfg, 7.5f), snow_wind_at(&cfg, 7.5f), 0.0001);
+}
+
 static void test_pile_geometry(void)
 {
     float bins[3] = { 1.0f, 2.0f, 4.0f };
@@ -246,6 +270,7 @@ static void test_lifecycle_and_count(void)
     SnowScene scene;
     snow_init(&scene, 640, 480, 60, 7);
     TEST_CHECK_INT(scene.count, 60);
+    TEST_CHECK_INT(scene.depth_layers, 3);
     TEST_CHECK(scene.flakes != NULL);
     TEST_CHECK(flakes_finite(&scene));
     TEST_CHECK(flakes_layers_sorted(&scene));
@@ -276,6 +301,60 @@ static void test_lifecycle_and_count(void)
     snow_set_count(&invalid, 20);
     TEST_CHECK_INT(invalid.count, 10);
     snow_free(&invalid);
+}
+
+static void test_depth_layers(void)
+{
+    SnowScene scene;
+    snow_init(&scene, 640, 480, 300, 42);
+    TEST_CHECK_INT(scene.depth_layers, 3);
+    TEST_CHECK(flakes_finite(&scene));
+    TEST_CHECK(flakes_layers_sorted(&scene));
+
+    snow_set_depth_layers(&scene, 1);
+    TEST_CHECK_INT(scene.depth_layers, 1);
+    TEST_CHECK(flakes_finite(&scene));
+    TEST_CHECK(flakes_layers_sorted(&scene));
+    for (int i = 0; i < scene.count; i++)
+        TEST_CHECK_INT(scene.flakes[i].layer, 1);
+
+    snow_set_count(&scene, 400);
+    TEST_CHECK_INT(scene.count, 400);
+    for (int i = 0; i < scene.count; i++)
+        TEST_CHECK_INT(scene.flakes[i].layer, 1);
+    snow_set_count(&scene, 300);
+
+    snow_set_depth_layers(&scene, 2);
+    TEST_CHECK_INT(scene.depth_layers, 2);
+    TEST_CHECK(flakes_finite(&scene));
+    TEST_CHECK(flakes_layers_sorted(&scene));
+    bool saw_far = false;
+    bool saw_near = false;
+    for (int i = 0; i < scene.count; i++) {
+        int layer = scene.flakes[i].layer;
+        TEST_CHECK(layer == 0 || layer == 2);
+        if (layer == 0)
+            saw_far = true;
+        if (layer == 2)
+            saw_near = true;
+    }
+    TEST_CHECK(saw_far && saw_near);
+
+    snow_set_depth_layers(&scene, 3);
+    TEST_CHECK_INT(scene.depth_layers, 3);
+    TEST_CHECK(flakes_layers_sorted(&scene));
+    bool saw_middle = false;
+    for (int i = 0; i < scene.count; i++) {
+        if (scene.flakes[i].layer == 1)
+            saw_middle = true;
+    }
+    TEST_CHECK(saw_middle);
+
+    snow_set_depth_layers(&scene, 99);
+    TEST_CHECK_INT(scene.depth_layers, 3);
+    snow_set_depth_layers(&scene, 0);
+    TEST_CHECK_INT(scene.depth_layers, 1);
+    snow_free(&scene);
 }
 
 static void test_step_determinism_and_bounds(void)
@@ -604,10 +683,12 @@ static void test_cursor_and_pointer(void)
 int main(void)
 {
     test_rng();
+    test_wind();
     test_pile_geometry();
     test_pile_deposit();
     test_pile_update();
     test_lifecycle_and_count();
+    test_depth_layers();
     test_step_determinism_and_bounds();
     test_resize();
     test_clients_and_piles();

@@ -16,10 +16,12 @@ void config_defaults(Config *cfg)
 {
     cfg->count = 300;
     cfg->wind = 12.0f;
+    cfg->wind_gust = 8.0f;
     cfg->fps = 60;
     cfg->melt = 300.0f;
     cfg->layer = SNOW_LAYER_OVERLAY;
     cfg->rounding = 0.0f;
+    cfg->depth_layers = 3;
     cfg->snowmen = false;
 }
 
@@ -100,6 +102,43 @@ static bool parse_layer(const char *value, SnowLayer *out)
     return true;
 }
 
+/* A preset fills in the atmospheric parameters. Options that follow it (or
+ * CLI overrides, which are applied after the file) can change any of them. */
+static bool apply_preset(Config *cfg, const char *value)
+{
+    char name[16];
+    size_t len = strlen(value);
+    if (len >= 2 && ((value[0] == '"' && value[len - 1] == '"') ||
+                     (value[0] == '\'' && value[len - 1] == '\''))) {
+        value++;
+        len -= 2;
+    }
+    if (len == 0 || len >= sizeof(name))
+        return false;
+    memcpy(name, value, len);
+    name[len] = '\0';
+
+    if (strcmp(name, "calm") == 0) {
+        cfg->count = 120;
+        cfg->wind = 6.0f;
+        cfg->wind_gust = 3.0f;
+        cfg->melt = 600.0f;
+    } else if (strcmp(name, "normal") == 0) {
+        cfg->count = 300;
+        cfg->wind = 12.0f;
+        cfg->wind_gust = 8.0f;
+        cfg->melt = 300.0f;
+    } else if (strcmp(name, "blizzard") == 0) {
+        cfg->count = 800;
+        cfg->wind = 34.0f;
+        cfg->wind_gust = 22.0f;
+        cfg->melt = 150.0f;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 /* Applies one 'key = value' pair. 'where' is used as the location prefix in
  * error messages (e.g. "path/config:12" or "--set"). Returns true when the
  * value was applied. */
@@ -108,7 +147,14 @@ static bool option_set(Config *cfg, const char *key, const char *value, const ch
     long iv;
     float fv;
 
-    if (strcmp(key, "count") == 0 || strcmp(key, "snowflakes") == 0 || strcmp(key, "amount") == 0) {
+    if (strcmp(key, "preset") == 0) {
+        if (!apply_preset(cfg, value)) {
+            fprintf(stderr, "mangosnow: %s: invalid preset '%s' (expected calm, normal or blizzard)\n",
+                    where, value);
+            return false;
+        }
+    } else if (strcmp(key, "count") == 0 || strcmp(key, "snowflakes") == 0 ||
+               strcmp(key, "amount") == 0) {
         if (!parse_long(value, &iv) || iv < 0) {
             fprintf(stderr, "mangosnow: %s: invalid count '%s'\n", where, value);
             return false;
@@ -120,6 +166,19 @@ static bool option_set(Config *cfg, const char *key, const char *value, const ch
             return false;
         }
         cfg->wind = fmaxf(-500.0f, fminf(500.0f, fv));
+    } else if (strcmp(key, "wind_gust") == 0 || strcmp(key, "gust") == 0) {
+        if (!parse_float(value, &fv) || fv < 0.0f) {
+            fprintf(stderr, "mangosnow: %s: invalid wind_gust '%s'\n", where, value);
+            return false;
+        }
+        cfg->wind_gust = fminf(500.0f, fv);
+    } else if (strcmp(key, "depth_layers") == 0) {
+        if (!parse_long(value, &iv) || iv < 1) {
+            fprintf(stderr, "mangosnow: %s: invalid depth_layers '%s' (expected 1..3)\n",
+                    where, value);
+            return false;
+        }
+        cfg->depth_layers = iv > 3 ? 3 : (int)iv;
     } else if (strcmp(key, "fps") == 0) {
         if (!parse_long(value, &iv) || iv < 1) {
             fprintf(stderr, "mangosnow: %s: invalid fps '%s'\n", where, value);
@@ -208,12 +267,14 @@ void config_print(const Config *cfg)
 
     printf("count = %d\n", cfg->count);
     printf("wind = %g\n", (double)cfg->wind);
+    printf("wind_gust = %g\n", (double)cfg->wind_gust);
     printf("fps = %d\n", cfg->fps);
     printf("melt = %g\n", (double)cfg->melt);
     printf("layer = %s\n",
            layer >= 0 && layer < (int)(sizeof(layer_names) / sizeof(layer_names[0]))
                ? layer_names[layer] : "overlay");
     printf("rounding = %g\n", (double)cfg->rounding);
+    printf("depth_layers = %d\n", cfg->depth_layers);
     printf("snowmen = %s\n", cfg->snowmen ? "on" : "off");
 }
 
