@@ -71,7 +71,7 @@ void render_sync_piles(Output *o)
         Pile *pile = &scene->piles[pi];
         if (!pile->present || pile->count <= 0 || !pile->shown_bins)
             continue;
-        bool reveal_changed = fabsf(pile->reveal - pile->shown_reveal) > 0.002f;
+        bool reveal_changed = fabsf(pile->reveal - pile->shown_reveal) > 0.0f;
         int first = -1;
         int last = -1;
         float min_top = pile->y;
@@ -85,7 +85,7 @@ void render_sync_piles(Output *o)
         } else {
             for (int i = 0; i < pile->count; i++) {
                 float d = fabsf(pile->bins[i] - pile->shown_bins[i]);
-                if (d > PILE_DAMAGE_EPS) {
+                if (d > 0.0f) {
                     if (first < 0)
                         first = i;
                     last = i;
@@ -268,44 +268,43 @@ bool render_commit(Output *o, uint64_t now_ns)
     if (target->full_dirty) {
         render_full(o, target);
         wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
+    } else if (o->snow.count > 350) {
+        /* Dense scenes touch enough pixels that collecting and applying many
+         * small damage rectangles costs more than one parallel full redraw. */
+        render_full(o, target);
+        wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
     } else if (o->damage_rects && o->cur_boxes) {
+        /* Repaint only the regions whose content differs from the frame
+         * already stored in this buffer. The compositor still receives full
+         * surface damage: wlroots collapses large damage lists to the full
+         * surface and GL compositors recomposite the whole full-screen layer
+         * on every commit anyway, but skipping untouched pixels here cuts
+         * mangosnow's own rasterisation work substantially. */
         Rect *rects = o->damage_rects;
         int count = 0;
-        bool full_damage = false;
-        for (int index = 0; index < capacity; index++) {
+        for (int index = 0; index < capacity; index++)
             damage_add_flake(o, rects, &count, target->boxes, index);
-            if (count > DAMAGE_DIRECT_MAX) {
-                full_damage = true;
-                break;
-            }
-        }
-        if (!full_damage) {
-            for (int i = 0; i < target->pile_rect_count; i++) {
-                damage_add_box(o, rects, &count, target->pile_rects[i],
-                               DAMAGE_MERGE_AREA);
-                if (count > DAMAGE_DIRECT_MAX) {
-                    full_damage = true;
-                    break;
-                }
-            }
-        }
+        for (int i = 0; i < target->pile_rect_count; i++)
+            damage_add_box(o, rects, &count, target->pile_rects[i],
+                           DAMAGE_MERGE_AREA);
         target->pile_rect_count = 0;
 
-        if (full_damage) {
-            /* Many small damage boxes are cheaper to replace with one
-             * parallel full redraw than with hundreds of clipped passes. */
+        int64_t damage_area = 0;
+        for (int i = 0; i < count; i++)
+            damage_area += rect_area(&rects[i]);
+        int64_t partial_limit = (int64_t)target->width * (int64_t)target->height / 8;
+
+        if (damage_area > partial_limit) {
             render_full(o, target);
-            wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
         } else {
             for (int i = 0; i < count; i++) {
                 Rect r = rects[i];
                 clear_region(target, &r);
                 draw_scene_region(o, target, &r);
                 present_rect(target, &r);
-                wl_surface_damage_buffer(o->surface, r.x0, r.y0, r.x1 - r.x0,
-                                         r.y1 - r.y0);
             }
         }
+        wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
     }
     if (capacity > 0 && o->cur_boxes && target->boxes) {
         memcpy(target->boxes, o->cur_boxes, (size_t)capacity * sizeof(Rect));

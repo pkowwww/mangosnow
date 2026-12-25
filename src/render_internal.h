@@ -10,18 +10,11 @@
 #define PILE_FEATHER 1.6f
 #define PILE_SHADE_DEPTH 14.0f
 #define PILE_OPACITY 0.96f
-#define PILE_DAMAGE_EPS 0.15f
 
 /* Merge nearby damage boxes while the extra overdraw stays below this area.
- * This keeps the number of damage rects sent to the compositor low without
- * forcing mangosnow to repaint large parts of the screen every frame. */
+ * This keeps the number of clipped rasterisation passes low without forcing
+ * mangosnow to repaint large parts of the screen every frame. */
 #define DAMAGE_MERGE_AREA 1000LL
-
-/* wlroots collapses more than 20 damage rectangles to their bounding box.
- * With many moving flakes that box is almost the whole screen anyway, so
- * sending the full damage once avoids making the compositor merge hundreds
- * of tiny rects every frame. Small damage sets still go through directly. */
-#define DAMAGE_DIRECT_MAX 8
 
 extern uint32_t tint_premult[256];
 extern uint8_t tint_r[256];
