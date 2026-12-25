@@ -21,6 +21,9 @@ jobs:
           meson setup build
           ninja -C build
 
+      - name: test
+        run: meson test -C build --print-errorlogs
+
       - name: check version
         run: ./build/mangosnow --version
 

@@ -1,0 +1,405 @@
+#include "mangosnow.h"
+#include "test_util.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static void test_defaults(void)
+{
+    Config cfg;
+    memset(&cfg, 0xff, sizeof(cfg));
+    config_defaults(&cfg);
+
+    TEST_CHECK_INT(cfg.count, 300);
+    TEST_CHECK_NEAR(cfg.wind, 12.0, 0.0001);
+    TEST_CHECK_INT(cfg.fps, 60);
+    TEST_CHECK_NEAR(cfg.melt, 300.0, 0.0001);
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_OVERLAY);
+    TEST_CHECK_NEAR(cfg.rounding, 0.0, 0.0001);
+    TEST_CHECK(cfg.snowmen == false);
+}
+
+static void test_override_aliases_and_limits(void)
+{
+    Config cfg;
+    config_defaults(&cfg);
+
+    TEST_CHECK(config_apply_override(&cfg, " count = 42 "));
+    TEST_CHECK_INT(cfg.count, 42);
+    TEST_CHECK(config_apply_override(&cfg, "snowflakes=123"));
+    TEST_CHECK_INT(cfg.count, 123);
+    TEST_CHECK(config_apply_override(&cfg, "amount = 0"));
+    TEST_CHECK_INT(cfg.count, 0);
+    TEST_CHECK(config_apply_override(&cfg, "count = 999999"));
+    TEST_CHECK_INT(cfg.count, MAX_FLAKES);
+
+    TEST_CHECK(config_apply_override(&cfg, "wind = -25.5"));
+    TEST_CHECK_NEAR(cfg.wind, -25.5, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "wind = 9999"));
+    TEST_CHECK_NEAR(cfg.wind, 500.0, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "wind = -9999"));
+    TEST_CHECK_NEAR(cfg.wind, -500.0, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "fps = 144"));
+    TEST_CHECK_INT(cfg.fps, 144);
+    TEST_CHECK(config_apply_override(&cfg, "fps = 1"));
+    TEST_CHECK_INT(cfg.fps, 1);
+    TEST_CHECK(config_apply_override(&cfg, "fps = 1000"));
+    TEST_CHECK_INT(cfg.fps, 240);
+
+    TEST_CHECK(config_apply_override(&cfg, "melt = 12.5"));
+    TEST_CHECK_NEAR(cfg.melt, 12.5, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "melt_time = 0.5"));
+    TEST_CHECK_NEAR(cfg.melt, 1.0, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "melt_seconds = 100000"));
+    TEST_CHECK_NEAR(cfg.melt, 86400.0, 0.01);
+
+    TEST_CHECK(config_apply_override(&cfg, "layer = background"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_BACKGROUND);
+    TEST_CHECK(config_apply_override(&cfg, "layer = bg"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_BACKGROUND);
+    TEST_CHECK(config_apply_override(&cfg, "layer = 1"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_BOTTOM);
+    TEST_CHECK(config_apply_override(&cfg, "layer = 2"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_TOP);
+    TEST_CHECK(config_apply_override(&cfg, "layer = top"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_TOP);
+    TEST_CHECK(config_apply_override(&cfg, "layer = 3"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_OVERLAY);
+    TEST_CHECK(config_apply_override(&cfg, "layer = overlay"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_OVERLAY);
+    TEST_CHECK(config_apply_override(&cfg, "layer = 0"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_BACKGROUND);
+    TEST_CHECK(config_apply_override(&cfg, "layer = bottom"));
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_BOTTOM);
+
+    TEST_CHECK(config_apply_override(&cfg, "rounding = 12.5"));
+    TEST_CHECK_NEAR(cfg.rounding, 12.5, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "corner_radius = 100"));
+    TEST_CHECK_NEAR(cfg.rounding, 64.0, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "radius = 0"));
+    TEST_CHECK_NEAR(cfg.rounding, 0.0, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "snowmen = on"));
+    TEST_CHECK(cfg.snowmen == true);
+    TEST_CHECK(config_apply_override(&cfg, "snowballs = off"));
+    TEST_CHECK(cfg.snowmen == false);
+    TEST_CHECK(config_apply_override(&cfg, "snowmen = true"));
+    TEST_CHECK(cfg.snowmen == true);
+    TEST_CHECK(config_apply_override(&cfg, "snowmen = false"));
+    TEST_CHECK(cfg.snowmen == false);
+    TEST_CHECK(config_apply_override(&cfg, "snowmen = yes"));
+    TEST_CHECK(cfg.snowmen == true);
+    TEST_CHECK(config_apply_override(&cfg, "snowmen = no"));
+    TEST_CHECK(cfg.snowmen == false);
+    TEST_CHECK(config_apply_override(&cfg, "snowmen = 1"));
+    TEST_CHECK(cfg.snowmen == true);
+    TEST_CHECK(config_apply_override(&cfg, "snowmen = 0"));
+    TEST_CHECK(cfg.snowmen == false);
+
+    TEST_CHECK(config_apply_override_where(&cfg, "count = 7", "--count"));
+    TEST_CHECK_INT(cfg.count, 7);
+}
+
+static void test_override_errors_leave_config_unchanged(void)
+{
+    Config cfg;
+    config_defaults(&cfg);
+    Config before = cfg;
+
+    TEST_CHECK(!config_apply_override(&cfg, "count"));
+    TEST_CHECK(!config_apply_override(&cfg, "=5"));
+    TEST_CHECK(!config_apply_override(&cfg, "count="));
+    TEST_CHECK(!config_apply_override(&cfg, "   =   "));
+    TEST_CHECK(!config_apply_override(&cfg, "count=-1"));
+    TEST_CHECK(!config_apply_override(&cfg, "count=12x"));
+    TEST_CHECK(!config_apply_override(&cfg, "count=5=6"));
+    TEST_CHECK(!config_apply_override(&cfg, "count=999999999999999999999999999999"));
+    TEST_CHECK(!config_apply_override(&cfg, "wind=nan"));
+    TEST_CHECK(!config_apply_override(&cfg, "wind=inf"));
+    TEST_CHECK(!config_apply_override(&cfg, "wind=abc"));
+    TEST_CHECK(!config_apply_override(&cfg, "fps=0"));
+    TEST_CHECK(!config_apply_override(&cfg, "fps=-5"));
+    TEST_CHECK(!config_apply_override(&cfg, "fps=abc"));
+    TEST_CHECK(!config_apply_override(&cfg, "melt=0"));
+    TEST_CHECK(!config_apply_override(&cfg, "melt=-3"));
+    TEST_CHECK(!config_apply_override(&cfg, "melt=abc"));
+    TEST_CHECK(!config_apply_override(&cfg, "layer=middle"));
+    TEST_CHECK(!config_apply_override(&cfg, "layer=4"));
+    TEST_CHECK(!config_apply_override(&cfg, "rounding=-1"));
+    TEST_CHECK(!config_apply_override(&cfg, "rounding=nan"));
+    TEST_CHECK(!config_apply_override(&cfg, "snowmen=maybe"));
+    TEST_CHECK(!config_apply_override(&cfg, "unknown=1"));
+    TEST_CHECK(!config_apply_override(&cfg, "COUNT=5"));
+
+    char long_pair[300];
+    memset(long_pair, ' ', sizeof(long_pair) - 1);
+    memcpy(long_pair, "count=1", 7);
+    long_pair[sizeof(long_pair) - 1] = '\0';
+    TEST_CHECK(!config_apply_override(&cfg, long_pair));
+    TEST_CHECK(!config_apply_override_where(&cfg, "count=nope", "--count"));
+
+    TEST_CHECK(memcmp(&cfg, &before, sizeof(cfg)) == 0);
+}
+
+static void test_load_file(void)
+{
+    char dir[] = "/tmp/mangosnow-test-cfg-XXXXXX";
+    TEST_CHECK(mkdtemp(dir) != NULL);
+
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/config", dir);
+    char missing[1024];
+    snprintf(missing, sizeof(missing), "%s/missing", dir);
+
+    Config cfg;
+    config_defaults(&cfg);
+
+    Config before = cfg;
+    TEST_CHECK(config_load(&cfg, missing, false));
+    TEST_CHECK(memcmp(&cfg, &before, sizeof(cfg)) == 0);
+    TEST_CHECK(!config_load(&cfg, missing, true));
+    TEST_CHECK(memcmp(&cfg, &before, sizeof(cfg)) == 0);
+
+    TEST_CHECK(test_write_file(path,
+        "# comment\n"
+        "; another comment\n"
+        "\n"
+        "  count = 250   # trailing comment\n"
+        "wind = -7.5 ; also a comment\n"
+        "fps = 120\n"
+        "melt = 60\n"
+        "layer = top\n"
+        "rounding = 8\n"
+        "snowmen = yes\n"
+        "broken line without equals\n"
+        "= missing key\n"
+        "count = # empty value\n"
+        "unknown = 1\n"
+        "fps = 30\n"));
+
+    TEST_CHECK(config_load(&cfg, path, true));
+    TEST_CHECK_INT(cfg.count, 250);
+    TEST_CHECK_NEAR(cfg.wind, -7.5, 0.0001);
+    TEST_CHECK_INT(cfg.fps, 30);
+    TEST_CHECK_NEAR(cfg.melt, 60.0, 0.0001);
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_TOP);
+    TEST_CHECK_NEAR(cfg.rounding, 8.0, 0.0001);
+    TEST_CHECK(cfg.snowmen == true);
+
+    TEST_CHECK(test_write_file(path, "count = 77\r\nsnowmen = off\r\n"));
+    config_defaults(&cfg);
+    TEST_CHECK(config_load(&cfg, path, false));
+    TEST_CHECK_INT(cfg.count, 77);
+    TEST_CHECK(cfg.snowmen == false);
+
+    unlink(path);
+    rmdir(dir);
+}
+
+static void test_default_path(void)
+{
+    setenv("XDG_CONFIG_HOME", "/tmp/xdg-home", 1);
+    setenv("HOME", "/home/tester", 1);
+    TEST_CHECK_STR(config_default_path(), "/tmp/xdg-home/mangosnow/config");
+
+    unsetenv("XDG_CONFIG_HOME");
+    TEST_CHECK_STR(config_default_path(), "/home/tester/.config/mangosnow/config");
+
+    setenv("XDG_CONFIG_HOME", "", 1);
+    TEST_CHECK_STR(config_default_path(), "/home/tester/.config/mangosnow/config");
+
+    unsetenv("XDG_CONFIG_HOME");
+    unsetenv("HOME");
+    TEST_CHECK_STR(config_default_path(), ".config/mangosnow/config");
+}
+
+static void test_bar_config(void)
+{
+    char xdg[] = "/tmp/mangosnow-test-xdg-XXXXXX";
+    TEST_CHECK(mkdtemp(xdg) != NULL);
+    setenv("XDG_CONFIG_HOME", xdg, 1);
+
+    BarConfig bar;
+    memset(&bar, 0xff, sizeof(bar));
+    TEST_CHECK(!bar_config_load(&bar));
+    TEST_CHECK(bar.valid == false);
+    TEST_CHECK_INT(bar.height, 0);
+
+    char waybar[1024];
+    snprintf(waybar, sizeof(waybar), "%s/waybar", xdg);
+    TEST_CHECK(test_make_dir(waybar));
+
+    char jsonc[1200];
+    char json[1200];
+    char plain[1200];
+    snprintf(jsonc, sizeof(jsonc), "%s/config.jsonc", waybar);
+    snprintf(json, sizeof(json), "%s/config.json", waybar);
+    snprintf(plain, sizeof(plain), "%s/config", waybar);
+
+    TEST_CHECK(test_write_file(jsonc,
+        "// leading comment\n"
+        "{\n"
+        "  /* block comment */\n"
+        "  \"layer\": \"top\",\n"
+        "  \"position\": \"bottom\",\n"
+        "  \"height\": 42,\n"
+        "  \"width\": 1920,\n"
+        "  \"margin-top\": 5,\n"
+        "  \"margin-bottom\": 6,\n"
+        "  \"margin-left\": 7,\n"
+        "  \"margin-right\": 8,\n"
+        "  \"modules-left\": [\"foo\", \"bar\"],\n"
+        "  \"nested\": { \"x\": 1, \"s\": \"a } b\" },\n"
+        "  \"num\": 123,\n"
+        "  \"flag\": true,\n"
+        "  \"height2\": 10\n"
+        "}\n"));
+    TEST_CHECK(bar_config_load(&bar));
+    TEST_CHECK(bar.valid == true);
+    TEST_CHECK(bar.bottom == true);
+    TEST_CHECK_INT(bar.height, 42);
+    TEST_CHECK_INT(bar.width, 1920);
+    TEST_CHECK_INT(bar.margin_top, 5);
+    TEST_CHECK_INT(bar.margin_bottom, 6);
+    TEST_CHECK_INT(bar.margin_left, 7);
+    TEST_CHECK_INT(bar.margin_right, 8);
+
+    TEST_CHECK(test_write_file(jsonc, "not json\n"));
+    TEST_CHECK(test_write_file(json,
+        "{\n"
+        "  \"position\": \"top\",\n"
+        "  \"height\": 33,\n"
+        "  \"width\": -1,\n"
+        "  \"margin-top\": 4001,\n"
+        "  \"margin-bottom\": 4000\n"
+        "}\n"));
+    TEST_CHECK(bar_config_load(&bar));
+    TEST_CHECK(bar.valid == true);
+    TEST_CHECK(bar.bottom == false);
+    TEST_CHECK_INT(bar.height, 33);
+    TEST_CHECK_INT(bar.width, 0);
+    TEST_CHECK_INT(bar.margin_top, 0);
+    TEST_CHECK_INT(bar.margin_bottom, 4000);
+
+    TEST_CHECK(test_write_file(jsonc, "still not json\n"));
+    TEST_CHECK(test_write_file(json, "[not an object]\n"));
+    TEST_CHECK(!bar_config_load(&bar));
+    TEST_CHECK(bar.valid == false);
+    TEST_CHECK_INT(bar.height, 0);
+
+    unlink(jsonc);
+    unlink(json);
+    TEST_CHECK(test_write_file(plain,
+        "// plain config\n"
+        "{\"position\":\"bottom\",\"height\":1000,\"width\":10000,"
+        "\"margin-left\":4000,\"margin-right\":4001,\"margin-top\":-2,"
+        "\"nested\":{\"a\":[1,2,{\"b\":\"}\"}]},"
+        "\"escaped\":\"a\\\"b\\\\c\"}\n"));
+    TEST_CHECK(bar_config_load(&bar));
+    TEST_CHECK(bar.valid == true);
+    TEST_CHECK(bar.bottom == true);
+    TEST_CHECK_INT(bar.height, 1000);
+    TEST_CHECK_INT(bar.width, 10000);
+    TEST_CHECK_INT(bar.margin_left, 4000);
+    TEST_CHECK_INT(bar.margin_right, 0);
+    TEST_CHECK_INT(bar.margin_top, 0);
+    TEST_CHECK_INT(bar.margin_bottom, 0);
+
+    TEST_CHECK(test_write_file(plain, "{}\n"));
+    TEST_CHECK(bar_config_load(&bar));
+    TEST_CHECK(bar.valid == true);
+    TEST_CHECK(bar.bottom == false);
+    TEST_CHECK_INT(bar.height, 30);
+    TEST_CHECK_INT(bar.width, 0);
+
+    TEST_CHECK(test_write_file(plain,
+        "{\"height\":1001,\"width\":-5,\"margin-bottom\":4001}\n"));
+    TEST_CHECK(bar_config_load(&bar));
+    TEST_CHECK(bar.valid == true);
+    TEST_CHECK_INT(bar.height, 30);
+    TEST_CHECK_INT(bar.width, 0);
+    TEST_CHECK_INT(bar.margin_bottom, 0);
+
+    unlink(plain);
+    unlink(jsonc);
+    unlink(json);
+    rmdir(waybar);
+    test_remove_dir(xdg);
+}
+
+static bool capture_print(const Config *cfg, char *out, size_t cap)
+{
+    FILE *tmp = tmpfile();
+    if (!tmp)
+        return false;
+    fflush(stdout);
+    int saved = dup(fileno(stdout));
+    if (saved < 0) {
+        fclose(tmp);
+        return false;
+    }
+    if (dup2(fileno(tmp), fileno(stdout)) < 0) {
+        close(saved);
+        fclose(tmp);
+        return false;
+    }
+    config_print(cfg);
+    fflush(stdout);
+    dup2(saved, fileno(stdout));
+    close(saved);
+    rewind(tmp);
+    size_t n = fread(out, 1, cap - 1, tmp);
+    out[n] = '\0';
+    fclose(tmp);
+    return true;
+}
+
+static void test_print(void)
+{
+    char out[512];
+    Config cfg;
+    config_defaults(&cfg);
+    TEST_CHECK(capture_print(&cfg, out, sizeof(out)));
+    TEST_CHECK_STR(out,
+        "count = 300\n"
+        "wind = 12\n"
+        "fps = 60\n"
+        "melt = 300\n"
+        "layer = overlay\n"
+        "rounding = 0\n"
+        "snowmen = off\n");
+
+    config_defaults(&cfg);
+    TEST_CHECK(config_apply_override(&cfg, "count=5"));
+    TEST_CHECK(config_apply_override(&cfg, "wind=-2.5"));
+    TEST_CHECK(config_apply_override(&cfg, "fps=30"));
+    TEST_CHECK(config_apply_override(&cfg, "melt=1.5"));
+    TEST_CHECK(config_apply_override(&cfg, "layer=top"));
+    TEST_CHECK(config_apply_override(&cfg, "rounding=4.5"));
+    TEST_CHECK(config_apply_override(&cfg, "snowmen=on"));
+    TEST_CHECK(capture_print(&cfg, out, sizeof(out)));
+    TEST_CHECK_STR(out,
+        "count = 5\n"
+        "wind = -2.5\n"
+        "fps = 30\n"
+        "melt = 1.5\n"
+        "layer = top\n"
+        "rounding = 4.5\n"
+        "snowmen = on\n");
+}
+
+int main(void)
+{
+    test_defaults();
+    test_override_aliases_and_limits();
+    test_override_errors_leave_config_unchanged();
+    test_load_file();
+    test_default_path();
+    test_bar_config();
+    test_print();
+    return test_summary("test_config");
+}
