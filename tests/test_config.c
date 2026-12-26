@@ -22,6 +22,71 @@ static void test_defaults(void)
     TEST_CHECK_NEAR(cfg.rounding, 0.0, 0.0001);
     TEST_CHECK_INT(cfg.depth_layers, 3);
     TEST_CHECK(cfg.snowmen == false);
+    TEST_CHECK_INT(cfg.colors.palette, SNOW_PALETTE_CLASSIC);
+    TEST_CHECK_INT(cfg.colors.flake.r, 250);
+    TEST_CHECK_INT(cfg.colors.pile_shadow.b, 182);
+    TEST_CHECK(cfg.sparkles.enabled == true);
+    TEST_CHECK_NEAR(cfg.sparkles.density, 1.0, 0.0001);
+    TEST_CHECK(cfg.life.enabled == true);
+    TEST_CHECK(cfg.life.wobble == true);
+    TEST_CHECK(cfg.life.puffs == true);
+    TEST_CHECK(cfg.life.cursor_trail == true);
+    TEST_CHECK(cfg.pile_edges.enabled == true);
+    TEST_CHECK_NEAR(cfg.pile_edges.irregularity, 0.35, 0.0001);
+    TEST_CHECK(cfg.drifts.enabled == true);
+    TEST_CHECK_NEAR(cfg.drifts.wind_threshold, 14.0, 0.0001);
+}
+
+static void test_new_overrides(void)
+{
+    Config cfg;
+    config_defaults(&cfg);
+
+    TEST_CHECK(config_apply_override(&cfg, "colors.palette = warm"));
+    TEST_CHECK_INT(cfg.colors.palette, SNOW_PALETTE_WARM);
+    TEST_CHECK_INT(cfg.colors.flake.r, 255);
+    TEST_CHECK_INT(cfg.colors.flake.g, 244);
+    TEST_CHECK_INT(cfg.colors.pile_shadow.r, 210);
+    TEST_CHECK(config_apply_override(&cfg, "colors.flake = '#abc'"));
+    TEST_CHECK_INT(cfg.colors.flake.r, 0xaa);
+    TEST_CHECK_INT(cfg.colors.flake.g, 0xbb);
+    TEST_CHECK_INT(cfg.colors.flake.b, 0xcc);
+    TEST_CHECK_INT(cfg.colors.flake_accent.r, 255);
+    TEST_CHECK(config_apply_override(&cfg, "colors.palette = custom"));
+    TEST_CHECK_INT(cfg.colors.palette, SNOW_PALETTE_CUSTOM);
+    TEST_CHECK_INT(cfg.colors.flake.r, 0xaa);
+
+    TEST_CHECK(config_apply_override(&cfg, "sparkles.enabled = off"));
+    TEST_CHECK(cfg.sparkles.enabled == false);
+    TEST_CHECK(config_apply_override(&cfg, "sparkles.density = 99"));
+    TEST_CHECK_NEAR(cfg.sparkles.density, 4.0, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "sparkles.intensity = 99"));
+    TEST_CHECK_NEAR(cfg.sparkles.intensity, 2.5, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "pile_edges.irregularity = 99"));
+    TEST_CHECK_NEAR(cfg.pile_edges.irregularity, 1.5, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "sparkles.size = 9"));
+    TEST_CHECK_NEAR(cfg.sparkles.size, 4.0, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "life.enabled = false"));
+    TEST_CHECK(config_apply_override(&cfg, "life.wobble = false"));
+    TEST_CHECK(config_apply_override(&cfg, "life.puffs = false"));
+    TEST_CHECK(config_apply_override(&cfg, "life.cursor_trail = false"));
+    TEST_CHECK(config_apply_override(&cfg, "life.wobble_intensity = 9"));
+    TEST_CHECK_NEAR(cfg.life.wobble_intensity, 3.0, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "pile_edges.enabled = false"));
+    TEST_CHECK(cfg.pile_edges.enabled == false);
+    TEST_CHECK(config_apply_override(&cfg, "pile_edges.overhang = 9"));
+    TEST_CHECK_NEAR(cfg.pile_edges.overhang, 2.0, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "pile_edges.crest = 9"));
+    TEST_CHECK_NEAR(cfg.pile_edges.crest, 1.5, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "drifts.enabled = false"));
+    TEST_CHECK(cfg.drifts.enabled == false);
+    TEST_CHECK(config_apply_override(&cfg, "drifts.height = 9"));
+    TEST_CHECK_NEAR(cfg.drifts.height, 4.0, 0.0001);
+    TEST_CHECK(config_apply_override(&cfg, "drifts.wind_threshold = 3"));
+    TEST_CHECK_NEAR(cfg.drifts.wind_threshold, 3.0, 0.0001);
 }
 
 static void test_override_aliases_and_limits(void)
@@ -199,6 +264,20 @@ static void test_override_errors_leave_config_unchanged(void)
     TEST_CHECK(!config_apply_override(&cfg, "snowmen=maybe"));
     TEST_CHECK(!config_apply_override(&cfg, "unknown=1"));
     TEST_CHECK(!config_apply_override(&cfg, "COUNT=5"));
+    TEST_CHECK(!config_apply_override(&cfg, "colors.palette=plasma"));
+    TEST_CHECK(!config_apply_override(&cfg, "colors.flake=red"));
+    TEST_CHECK(!config_apply_override(&cfg, "colors.flake=#12345"));
+    TEST_CHECK(!config_apply_override(&cfg, "colors.nope=#ffffff"));
+    TEST_CHECK(!config_apply_override(&cfg, "sparkles.enabled=maybe"));
+    TEST_CHECK(!config_apply_override(&cfg, "sparkles.density=-1"));
+    TEST_CHECK(!config_apply_override(&cfg, "sparkles.speed=0"));
+    TEST_CHECK(!config_apply_override(&cfg, "sparkles.intensity=-1"));
+    TEST_CHECK(!config_apply_override(&cfg, "life.enabled=perhaps"));
+    TEST_CHECK(!config_apply_override(&cfg, "life.puff_intensity=-0.1"));
+    TEST_CHECK(!config_apply_override(&cfg, "pile_edges.irregularity=-1"));
+    TEST_CHECK(!config_apply_override(&cfg, "drifts.height=0"));
+    TEST_CHECK(!config_apply_override(&cfg, "drifts.wind_threshold=-1"));
+    TEST_CHECK(!config_apply_override(&cfg, "drifts.nope=1"));
 
     char long_pair[300];
     memset(long_pair, ' ', sizeof(long_pair) - 1);
@@ -216,7 +295,7 @@ static void test_load_file(void)
     TEST_CHECK(mkdtemp(dir) != NULL);
 
     char path[1024];
-    snprintf(path, sizeof(path), "%s/config", dir);
+    snprintf(path, sizeof(path), "%s/config.toml", dir);
     char missing[1024];
     snprintf(missing, sizeof(missing), "%s/missing", dir);
 
@@ -231,23 +310,53 @@ static void test_load_file(void)
 
     TEST_CHECK(test_write_file(path,
         "# comment\n"
-        "; another comment\n"
         "\n"
-        "preset = blizzard\n"
+        "preset = \"blizzard\"\n"
         "  count = 250   # trailing comment\n"
-        "wind = -7.5 ; also a comment\n"
+        "wind = -7.5\n"
         "wind_gust = 4.5\n"
         "fps = 120\n"
         "melt = 60\n"
-        "layer = top\n"
+        "layer = \"top\"\n"
         "rounding = 8\n"
         "depth_layers = 2\n"
-        "snowmen = yes\n"
+        "snowmen = true\n"
         "broken line without equals\n"
         "= missing key\n"
         "count = # empty value\n"
         "unknown = 1\n"
-        "fps = 30\n"));
+        "fps = 30\n"
+        "\n"
+        "[colors]\n"
+        "palette = \"warm\"\n"
+        "flake = \"#112233\"\n"
+        "\n"
+        "[sparkles]\n"
+        "enabled = false\n"
+        "density = 2.5\n"
+        "intensity = 0.5\n"
+        "speed = 1.25\n"
+        "size = 1.5\n"
+        "\n"
+        "[life]\n"
+        "enabled = true\n"
+        "wobble = false\n"
+        "puffs = false\n"
+        "cursor_trail = false\n"
+        "trail_intensity = 2\n"
+        "\n"
+        "[pile_edges]\n"
+        "enabled = false\n"
+        "irregularity = 0.75\n"
+        "overhang = 1.25\n"
+        "crest = 0.5\n"
+        "\n"
+        "[drifts]\n"
+        "enabled = false\n"
+        "intensity = 2.25\n"
+        "speed = 0.5\n"
+        "wind_threshold = 21\n"
+        "height = 1.75\n"));
 
     TEST_CHECK(config_load(&cfg, path, true));
     TEST_CHECK_INT(cfg.count, 250);
@@ -259,12 +368,49 @@ static void test_load_file(void)
     TEST_CHECK_NEAR(cfg.rounding, 8.0, 0.0001);
     TEST_CHECK_INT(cfg.depth_layers, 2);
     TEST_CHECK(cfg.snowmen == true);
+    TEST_CHECK_INT(cfg.colors.palette, SNOW_PALETTE_WARM);
+    TEST_CHECK_INT(cfg.colors.flake.r, 0x11);
+    TEST_CHECK_INT(cfg.colors.flake.g, 0x22);
+    TEST_CHECK_INT(cfg.colors.flake.b, 0x33);
+    TEST_CHECK_INT(cfg.colors.flake_accent.r, 255);
+    TEST_CHECK_INT(cfg.colors.pile_light.g, 246);
+    TEST_CHECK(cfg.sparkles.enabled == false);
+    TEST_CHECK_NEAR(cfg.sparkles.density, 2.5, 0.0001);
+    TEST_CHECK_NEAR(cfg.sparkles.intensity, 0.5, 0.0001);
+    TEST_CHECK_NEAR(cfg.sparkles.speed, 1.25, 0.0001);
+    TEST_CHECK_NEAR(cfg.sparkles.size, 1.5, 0.0001);
+    TEST_CHECK(cfg.life.enabled == true);
+    TEST_CHECK(cfg.life.wobble == false);
+    TEST_CHECK(cfg.life.puffs == false);
+    TEST_CHECK(cfg.life.cursor_trail == false);
+    TEST_CHECK_NEAR(cfg.life.trail_intensity, 2.0, 0.0001);
+    TEST_CHECK(cfg.pile_edges.enabled == false);
+    TEST_CHECK_NEAR(cfg.pile_edges.irregularity, 0.75, 0.0001);
+    TEST_CHECK_NEAR(cfg.pile_edges.overhang, 1.25, 0.0001);
+    TEST_CHECK_NEAR(cfg.pile_edges.crest, 0.5, 0.0001);
+    TEST_CHECK(cfg.drifts.enabled == false);
+    TEST_CHECK_NEAR(cfg.drifts.intensity, 2.25, 0.0001);
+    TEST_CHECK_NEAR(cfg.drifts.speed, 0.5, 0.0001);
+    TEST_CHECK_NEAR(cfg.drifts.wind_threshold, 21.0, 0.0001);
+    TEST_CHECK_NEAR(cfg.drifts.height, 1.75, 0.0001);
 
     TEST_CHECK(test_write_file(path, "count = 77\r\nsnowmen = off\r\n"));
     config_defaults(&cfg);
     TEST_CHECK(config_load(&cfg, path, false));
     TEST_CHECK_INT(cfg.count, 77);
     TEST_CHECK(cfg.snowmen == false);
+
+    TEST_CHECK(test_write_file(path,
+        "preset = 'calm'\n"
+        "layer = 'background'\n"
+        "[colors]\n"
+        "palette = 'night'\n"));
+    config_defaults(&cfg);
+    TEST_CHECK(config_load(&cfg, path, false));
+    TEST_CHECK_INT(cfg.count, 120);
+    TEST_CHECK_INT(cfg.layer, SNOW_LAYER_BACKGROUND);
+    TEST_CHECK_INT(cfg.colors.palette, SNOW_PALETTE_NIGHT);
+    TEST_CHECK_INT(cfg.colors.pile_shadow.r, 105);
 
     unlink(path);
     rmdir(dir);
@@ -274,17 +420,17 @@ static void test_default_path(void)
 {
     setenv("XDG_CONFIG_HOME", "/tmp/xdg-home", 1);
     setenv("HOME", "/home/tester", 1);
-    TEST_CHECK_STR(config_default_path(), "/tmp/xdg-home/mangosnow/config");
+    TEST_CHECK_STR(config_default_path(), "/tmp/xdg-home/mangosnow/config.toml");
 
     unsetenv("XDG_CONFIG_HOME");
-    TEST_CHECK_STR(config_default_path(), "/home/tester/.config/mangosnow/config");
+    TEST_CHECK_STR(config_default_path(), "/home/tester/.config/mangosnow/config.toml");
 
     setenv("XDG_CONFIG_HOME", "", 1);
-    TEST_CHECK_STR(config_default_path(), "/home/tester/.config/mangosnow/config");
+    TEST_CHECK_STR(config_default_path(), "/home/tester/.config/mangosnow/config.toml");
 
     unsetenv("XDG_CONFIG_HOME");
     unsetenv("HOME");
-    TEST_CHECK_STR(config_default_path(), ".config/mangosnow/config");
+    TEST_CHECK_STR(config_default_path(), ".config/mangosnow/config.toml");
 }
 
 static void test_bar_config(void)
@@ -430,7 +576,7 @@ static bool capture_print(const Config *cfg, char *out, size_t cap)
 
 static void test_print(void)
 {
-    char out[512];
+    char out[2048];
     Config cfg;
     config_defaults(&cfg);
     TEST_CHECK(capture_print(&cfg, out, sizeof(out)));
@@ -440,10 +586,48 @@ static void test_print(void)
         "wind_gust = 8\n"
         "fps = 60\n"
         "melt = 300\n"
-        "layer = overlay\n"
+        "layer = \"overlay\"\n"
         "rounding = 0\n"
         "depth_layers = 3\n"
-        "snowmen = off\n");
+        "snowmen = false\n"
+        "\n"
+        "[colors]\n"
+        "palette = \"classic\"\n"
+        "flake = \"#faf7f2\"\n"
+        "flake_accent = \"#faf7f2\"\n"
+        "pile_light = \"#faf7f2\"\n"
+        "pile_shadow = \"#c6bfb6\"\n"
+        "highlight = \"#fffdf5\"\n"
+        "stream = \"#f5f3ee\"\n"
+        "\n"
+        "[sparkles]\n"
+        "enabled = true\n"
+        "density = 1\n"
+        "intensity = 1\n"
+        "speed = 1\n"
+        "size = 1\n"
+        "\n"
+        "[life]\n"
+        "enabled = true\n"
+        "wobble = true\n"
+        "wobble_intensity = 1\n"
+        "puffs = true\n"
+        "puff_intensity = 1\n"
+        "cursor_trail = true\n"
+        "trail_intensity = 1\n"
+        "\n"
+        "[pile_edges]\n"
+        "enabled = true\n"
+        "irregularity = 0.35\n"
+        "overhang = 0.65\n"
+        "crest = 0.35\n"
+        "\n"
+        "[drifts]\n"
+        "enabled = true\n"
+        "intensity = 1\n"
+        "speed = 1\n"
+        "wind_threshold = 14\n"
+        "height = 1\n");
 
     config_defaults(&cfg);
     TEST_CHECK(config_apply_override(&cfg, "count=5"));
@@ -455,6 +639,14 @@ static void test_print(void)
     TEST_CHECK(config_apply_override(&cfg, "rounding=4.5"));
     TEST_CHECK(config_apply_override(&cfg, "depth_layers=2"));
     TEST_CHECK(config_apply_override(&cfg, "snowmen=on"));
+    TEST_CHECK(config_apply_override(&cfg, "colors.palette=night"));
+    TEST_CHECK(config_apply_override(&cfg, "colors.flake=#123456"));
+    TEST_CHECK(config_apply_override(&cfg, "sparkles.enabled=false"));
+    TEST_CHECK(config_apply_override(&cfg, "sparkles.density=2.5"));
+    TEST_CHECK(config_apply_override(&cfg, "life.wobble=false"));
+    TEST_CHECK(config_apply_override(&cfg, "life.trail_intensity=0"));
+    TEST_CHECK(config_apply_override(&cfg, "pile_edges.overhang=1.5"));
+    TEST_CHECK(config_apply_override(&cfg, "drifts.wind_threshold=20"));
     TEST_CHECK(capture_print(&cfg, out, sizeof(out)));
     TEST_CHECK_STR(out,
         "count = 5\n"
@@ -462,15 +654,67 @@ static void test_print(void)
         "wind_gust = 3.5\n"
         "fps = 30\n"
         "melt = 1.5\n"
-        "layer = top\n"
+        "layer = \"top\"\n"
         "rounding = 4.5\n"
         "depth_layers = 2\n"
-        "snowmen = on\n");
+        "snowmen = true\n"
+        "\n"
+        "[colors]\n"
+        "palette = \"night\"\n"
+        "flake = \"#123456\"\n"
+        "flake_accent = \"#a0beff\"\n"
+        "pile_light = \"#dee8f8\"\n"
+        "pile_shadow = \"#697fa8\"\n"
+        "highlight = \"#eef4ff\"\n"
+        "stream = \"#bad0ff\"\n"
+        "\n"
+        "[sparkles]\n"
+        "enabled = false\n"
+        "density = 2.5\n"
+        "intensity = 1\n"
+        "speed = 1\n"
+        "size = 1\n"
+        "\n"
+        "[life]\n"
+        "enabled = true\n"
+        "wobble = false\n"
+        "wobble_intensity = 1\n"
+        "puffs = true\n"
+        "puff_intensity = 1\n"
+        "cursor_trail = true\n"
+        "trail_intensity = 0\n"
+        "\n"
+        "[pile_edges]\n"
+        "enabled = true\n"
+        "irregularity = 0.35\n"
+        "overhang = 1.5\n"
+        "crest = 0.35\n"
+        "\n"
+        "[drifts]\n"
+        "enabled = true\n"
+        "intensity = 1\n"
+        "speed = 1\n"
+        "wind_threshold = 20\n"
+        "height = 1\n");
+
+    /* Printed output is valid TOML that reloads to the same config. */
+    char dir[] = "/tmp/mangosnow-test-print-XXXXXX";
+    TEST_CHECK(mkdtemp(dir) != NULL);
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/config.toml", dir);
+    TEST_CHECK(test_write_file(path, out));
+    Config loaded;
+    config_defaults(&loaded);
+    TEST_CHECK(config_load(&loaded, path, true));
+    TEST_CHECK(memcmp(&cfg, &loaded, sizeof(cfg)) == 0);
+    unlink(path);
+    rmdir(dir);
 }
 
 int main(void)
 {
     test_defaults();
+    test_new_overrides();
     test_override_aliases_and_limits();
     test_presets();
     test_override_errors_leave_config_unchanged();

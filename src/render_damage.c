@@ -77,10 +77,10 @@ void render_sync_piles(Output *o)
         float min_top = pile->y;
         if (reveal_changed) {
             Rect r;
-            r.x0 = (int)floorf(pile->x) - 2;
-            r.y0 = (int)floorf(pile->y - pile->max_height) - 2;
-            r.x1 = (int)ceilf(pile->x + pile->width) + 2;
-            r.y1 = (int)ceilf(pile->y) + 3;
+            r.x0 = (int)floorf(pile->x - PILE_RENDER_PAD_X) - 1;
+            r.y0 = (int)floorf(pile->y - pile->max_height - PILE_RENDER_PAD_TOP) - 1;
+            r.x1 = (int)ceilf(pile->x + pile->width + PILE_RENDER_PAD_X) + 1;
+            r.y1 = (int)ceilf(pile->y + PILE_RENDER_PAD_BOTTOM) + 1;
             add_logical_pile_damage(o, r);
         } else {
             for (int i = 0; i < pile->count; i++) {
@@ -101,14 +101,14 @@ void render_sync_piles(Output *o)
         if (reveal_changed || first >= 0) {
             if (first >= 0) {
                 Rect r;
-                float x0 = pile->x + (float)(first - 2) * 4.0f;
-                float x1 = pile->x + (float)(last + 3) * 4.0f;
+                float x0 = pile->x + (float)first * 4.0f - PILE_RENDER_PAD_X;
+                float x1 = pile->x + (float)(last + 1) * 4.0f + PILE_RENDER_PAD_X;
                 float top = min_top < pile->y - pile->max_height ? min_top
                                                                  : pile->y - pile->max_height;
-                r.x0 = (int)floorf(x0) - 2;
-                r.y0 = (int)floorf(top) - 2;
-                r.x1 = (int)ceilf(x1) + 2;
-                r.y1 = (int)ceilf(pile->y) + 3;
+                r.x0 = (int)floorf(x0) - 1;
+                r.y0 = (int)floorf(top - PILE_RENDER_PAD_TOP) - 1;
+                r.x1 = (int)ceilf(x1) + 1;
+                r.y1 = (int)ceilf(pile->y + PILE_RENDER_PAD_BOTTOM) + 1;
                 add_logical_pile_damage(o, r);
             }
             memcpy(pile->shown_bins, pile->bins, (size_t)pile->count * sizeof(float));

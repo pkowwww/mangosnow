@@ -108,8 +108,9 @@ static void ball_overlay_color(float *pr, float *pg, float *pb, float *pa,
     *pa = cover + *pa * inv;
 }
 
-static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
-                          int index, float scale_x, float scale_y, float alpha_t)
+static void draw_ball_one(const SnowScene *scene, const Config *cfg, Buffer *b,
+                          const Rect *clip, int index, float scale_x, float scale_y,
+                          float alpha_t)
 {
     const Snowball *ball = &scene->balls[index];
     int depth = render_ball_depth(scene, index);
@@ -141,6 +142,21 @@ static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
     float edge = 1.0f + 0.6f * px;
     float edge2 = edge * edge;
     size_t row_words = buffer_row_words(b);
+    float light_r = (float)cfg->colors.pile_light.r;
+    float light_g = (float)cfg->colors.pile_light.g;
+    float light_b = (float)cfg->colors.pile_light.b;
+    float shadow_r = (float)cfg->colors.pile_shadow.r;
+    float shadow_g = (float)cfg->colors.pile_shadow.g;
+    float shadow_b = (float)cfg->colors.pile_shadow.b;
+    float target_r = light_r + (shadow_r - light_r) * 0.80f;
+    float target_g = light_g + (shadow_g - light_g) * 0.80f;
+    float target_b = light_b + (shadow_b - light_b) * 0.80f;
+    float rim_r = shadow_r * 0.82f;
+    float rim_g = shadow_g * 0.81f;
+    float rim_b = shadow_b * 0.79f;
+    float hi_r = (float)cfg->colors.highlight.r;
+    float hi_g = (float)cfg->colors.highlight.g;
+    float hi_b = (float)cfg->colors.highlight.b;
 
     for (int py = y0; py < y1; py++) {
         float dy = ((float)py + 0.5f - cy) * px;
@@ -163,18 +179,18 @@ static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
             else if (shade > 1.0f)
                 shade = 1.0f;
             shade *= 0.85f;
-            float sr = 250.0f + (208.0f - 250.0f) * shade;
-            float sg = 247.0f + (202.0f - 247.0f) * shade;
-            float sb = 242.0f + (193.0f - 242.0f) * shade;
+            float sr = light_r + (target_r - light_r) * shade;
+            float sg = light_g + (target_g - light_g) * shade;
+            float sb = light_b + (target_b - light_b) * shade;
 
             if (d > 0.88f) {
                 float rim = (d - 0.88f) * (1.0f / 0.12f);
                 if (rim > 1.0f)
                     rim = 1.0f;
                 rim *= 0.34f;
-                sr = sr * (1.0f - rim) + 162.0f * rim;
-                sg = sg * (1.0f - rim) + 154.0f * rim;
-                sb = sb * (1.0f - rim) + 143.0f * rim;
+                sr = sr * (1.0f - rim) + rim_r * rim;
+                sg = sg * (1.0f - rim) + rim_g * rim;
+                sb = sb * (1.0f - rim) + rim_b * rim;
             }
 
             float hx = dx + 0.32f;
@@ -183,9 +199,9 @@ static void draw_ball_one(const SnowScene *scene, Buffer *b, const Rect *clip,
             if (hd2 < 0.12f) {
                 float hl = 1.0f - hd2 * (1.0f / 0.12f);
                 hl *= hl * 0.30f;
-                sr += (255.0f - sr) * hl;
-                sg += (253.0f - sg) * hl;
-                sb += (248.0f - sb) * hl;
+                sr += (hi_r - sr) * hl;
+                sg += (hi_g - sg) * hl;
+                sb += (hi_b - sb) * hl;
             }
 
             float pr = sr * cover;
@@ -246,7 +262,7 @@ void draw_balls_region(const Output *o, Buffer *b, const Rect *clip)
             const Snowball *ball = &scene->balls[i];
             if (!ball->active || render_ball_depth(scene, i) != depth)
                 continue;
-            draw_ball_one(scene, b, clip, i, scale_x, scale_y, alpha_t);
+            draw_ball_one(scene, &o->app->cfg, b, clip, i, scale_x, scale_y, alpha_t);
         }
     }
 }

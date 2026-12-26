@@ -7,7 +7,7 @@
 #define TOP_SPAWN 60.0f
 #define TAU 6.28318530717958647692f
 
-#define PILE_BIN 4.0f
+/* PILE_BIN lives in mangosnow.h so rendering and simulation agree. */
 #define PILE_REPOSE 0.7f
 #define PILE_GROWTH 0.1f
 #define PILE_LEDGE_CHANCE 0.12f
@@ -50,12 +50,18 @@ void pile_free(Pile *pile);
 void snow_add_damage(SnowScene *scene, float x0, float y0, float x1, float y1);
 
 void pile_deposit(Pile *pile, float x, float area);
-bool try_land(SnowScene *scene, Flake *flake, float foot_before, float foot);
-bool debris_try_land(SnowScene *scene, Flake *flake, float foot_before, float foot);
+bool try_land(SnowScene *scene, const Config *cfg, Flake *flake, float foot_before,
+              float foot);
+bool debris_try_land(SnowScene *scene, const Config *cfg, Flake *flake, float foot_before,
+                     float foot);
 void pile_update(SnowScene *scene, Pile *pile, float dt, double time, float growth,
                  float melt_time);
 
 float ball_ground_surface(SnowScene *scene, float x);
 void snow_step_balls(SnowScene *scene, const Config *cfg, float dt);
+
+void snow_fx_land_puff(SnowScene *scene, const Config *cfg, float x, float y, float size,
+                       bool debris);
+void snow_fx_step(SnowScene *scene, const Config *cfg, float dt, double time, float wind);
 
 #endif /* SNOW_INTERNAL_H */

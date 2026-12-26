@@ -32,6 +32,7 @@ void draw_scene_region(const Output *o, Buffer *b, const Rect *clip)
             continue;
         draw_flake_cached(o, b, &scene->debris[j], index, clip);
     }
+    draw_fx_region(o, b, clip);
 }
 
 typedef struct {
@@ -90,7 +91,7 @@ int scene_capacity(const SnowScene *scene)
 {
     if (scene->count <= 0)
         return 0;
-    return scene->count + MAX_DEBRIS;
+    return scene->count + MAX_DEBRIS + MAX_FX;
 }
 
 void compute_one_box(Output *o, const Flake *f, int index)
@@ -110,6 +111,18 @@ void compute_one_box(Output *o, const Flake *f, int index)
     float ry;
     flake_render_pos(o, f, &rx, &ry);
     int size = sp->size;
+    if (flake_rotates(&o->app->cfg, f)) {
+        float angle = flake_spin_angle(o, f);
+        float half = (float)size * 0.5f * (fabsf(cosf(angle)) + fabsf(sinf(angle))) + 1.0f;
+        float cx = rx * scale_x;
+        float cy = ry * scale_y;
+        int x0 = (int)floorf(cx - half);
+        int y0 = (int)floorf(cy - half);
+        int x1 = (int)ceilf(cx + half);
+        int y1 = (int)ceilf(cy + half);
+        o->cur_boxes[index] = (Rect){x0, y0, x1, y1};
+        return;
+    }
     float left = rx * scale_x - (float)size * 0.5f;
     float top = ry * scale_y - (float)size * 0.5f;
     int x0 = (int)floorf(left);
@@ -131,6 +144,15 @@ void compute_flake_boxes(Output *o)
             continue;
         }
         compute_one_box(o, &scene->debris[j], index);
+    }
+    int fx_base = base + MAX_DEBRIS;
+    for (int j = 0; j < MAX_FX; j++) {
+        int index = fx_base + j;
+        o->cur_sprites[index] = NULL;
+        if (j < scene->fx_count && scene->fx[j].active)
+            o->cur_boxes[index] = fx_particle_box(o, &scene->fx[j]);
+        else
+            o->cur_boxes[index] = (Rect){0, 0, 0, 0};
     }
 }
 

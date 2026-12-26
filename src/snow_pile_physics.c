@@ -35,7 +35,8 @@ static float pile_land_chance(const Pile *pile)
     return PILE_LEDGE_CHANCE;
 }
 
-bool try_land(SnowScene *scene, Flake *flake, float foot_before, float foot)
+bool try_land(SnowScene *scene, const Config *cfg, Flake *flake, float foot_before,
+              float foot)
 {
     for (int i = 0; i < scene->pile_count; i++) {
         Pile *pile = &scene->piles[i];
@@ -55,13 +56,15 @@ bool try_land(SnowScene *scene, Flake *flake, float foot_before, float foot)
             flake->pile_key = pile->key;
             flake->land_offset = flake->x - pile->x;
             flake->land_age = 0.0f;
+            snow_fx_land_puff(scene, cfg, flake->x, surface, flake->radius, false);
             return true;
         }
     }
     return false;
 }
 
-bool debris_try_land(SnowScene *scene, Flake *flake, float foot_before, float foot)
+bool debris_try_land(SnowScene *scene, const Config *cfg, Flake *flake, float foot_before,
+                     float foot)
 {
     Pile *best = NULL;
     float best_surface = 0.0f;
@@ -87,6 +90,7 @@ bool debris_try_land(SnowScene *scene, Flake *flake, float foot_before, float fo
                      ? flake->area
                      : 3.14159265f * flake->radius * flake->radius * 0.6f;
     pile_deposit(best, flake->x, area);
+    snow_fx_land_puff(scene, cfg, flake->x, best_surface, flake->radius, true);
     return true;
 }
 

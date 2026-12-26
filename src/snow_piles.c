@@ -120,8 +120,10 @@ void snow_add_damage(SnowScene *scene, float x0, float y0, float x1, float y1)
 
 static void pile_add_damage(SnowScene *scene, const Pile *pile)
 {
-    snow_add_damage(scene, pile->x - 2.0f, pile->y - pile->max_height - 4.0f,
-                    pile->x + pile->width + 2.0f, pile->y + 3.0f);
+    snow_add_damage(scene, pile->x - PILE_RENDER_PAD_X,
+                    pile->y - pile->max_height - PILE_RENDER_PAD_TOP,
+                    pile->x + pile->width + PILE_RENDER_PAD_X,
+                    pile->y + PILE_RENDER_PAD_BOTTOM);
 }
 
 

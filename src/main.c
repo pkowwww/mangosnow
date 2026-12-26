@@ -47,6 +47,7 @@ void app_reload_config(App *app)
         cfg.layer = old.layer;
     }
     app->cfg = cfg;
+    render_set_palette(&app->cfg);
 
     if (cfg.count != old.count || app->debug)
         fprintf(stderr, "mangosnow: config reloaded (count %d -> %d, wind %g -> %g, wind_gust %g -> %g, fps %d -> %d, melt %g -> %g, depth_layers %d -> %d, rounding %g -> %g, snowmen %s)\n",
@@ -95,9 +96,11 @@ static void print_usage(FILE *out, const char *argv0)
             "  -v, --version      Show version\n"
             "\n"
             "Command-line values override the config file and are re-applied on reload.\n"
-            "Configuration keys: preset, count, wind, wind_gust, fps, melt, layer,\n"
+            "Top-level keys: preset, count, wind, wind_gust, fps, melt, layer,\n"
             "rounding, depth_layers, snowmen.\n"
-            "Default file: ~/.config/mangosnow/config\n",
+            "Sections: [colors], [sparkles], [life], [pile_edges], [drifts].\n"
+            "Dotted paths such as sparkles.enabled=false work with --set.\n"
+            "Default file: ~/.config/mangosnow/config.toml\n",
             argv0);
 }
 
@@ -245,6 +248,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "mangosnow: watching config '%s' for changes\n", app.config_path);
 
     render_init();
+    render_set_palette(&app.cfg);
     app.pool = thread_pool_create(0);
     if (!sprites_init(&app.sprites)) {
         fprintf(stderr, "mangosnow: failed to pre-render sprites\n");

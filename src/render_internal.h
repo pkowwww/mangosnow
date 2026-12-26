@@ -3,10 +3,6 @@
 
 #include "mangosnow.h"
 
-#define SNOW_R 250u
-#define SNOW_G 247u
-#define SNOW_B 242u
-
 #define PILE_FEATHER 1.6f
 #define PILE_SHADE_DEPTH 14.0f
 #define PILE_OPACITY 0.96f
@@ -16,11 +12,21 @@
  * mangosnow to repaint large parts of the screen every frame. */
 #define DAMAGE_MERGE_AREA 1000LL
 
-extern uint32_t tint_premult[256];
-extern uint8_t tint_r[256];
-extern uint8_t tint_g[256];
-extern uint8_t tint_b[256];
+typedef struct {
+    uint32_t premult[256];
+    uint8_t r[256];
+    uint8_t g[256];
+    uint8_t b[256];
+} TintLut;
+
+extern TintLut tint_flake;
+extern TintLut tint_accent;
+extern TintLut tint_pile_light;
+extern TintLut tint_highlight;
+extern TintLut tint_stream;
 extern uint8_t inv_alpha[256];
+
+void tint_lut_build(TintLut *lut, SnowColor color);
 
 static inline size_t buffer_row_words(const Buffer *b)
 {
@@ -46,10 +52,14 @@ void draw_piles_region(const Output *o, Buffer *b, const Rect *clip);
 void draw_balls_region(const Output *o, Buffer *b, const Rect *clip);
 void draw_flake_cached(const Output *o, Buffer *b, const Flake *f, int index,
                        const Rect *clip);
+void draw_fx_region(const Output *o, Buffer *b, const Rect *clip);
 void draw_scene_region(const Output *o, Buffer *b, const Rect *clip);
 void render_scene_full(const Output *o, Buffer *b);
 
 void flake_render_pos(const Output *o, const Flake *f, float *x, float *y);
+float flake_spin_angle(const Output *o, const Flake *f);
+bool flake_rotates(const Config *cfg, const Flake *f);
+Rect fx_particle_box(const Output *o, const FxParticle *p);
 int scene_capacity(const SnowScene *scene);
 void compute_one_box(Output *o, const Flake *f, int index);
 void compute_flake_boxes(Output *o);

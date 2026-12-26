@@ -11,14 +11,24 @@
 #define MAX_CLIENTS 256
 #define BUFFERS_PER_OUTPUT 2
 #define MAX_DEBRIS 320
+#define MAX_FX 384
+#define MAX_GLINTS 24
+#define MAX_PUFFS 40
+#define MAX_DUST 48
+#define MAX_STREAMS 32
+#define MAX_SCENE_ITEMS (MAX_FLAKES + MAX_DEBRIS + MAX_FX)
 #define MAX_CONFIG_OVERRIDES 64
 #define MAX_PILES 64
-#define PILE_DAMAGE_MAX 64
+#define PILE_DAMAGE_MAX 192
 #define MAX_SNOWBALLS 24
 #define MAX_SNOWBALL_STACK 3
 #define BALL_DAMAGE_PAD 1.06f
 #define BAR_PILE_KEY (-1)
 #define FIXED_DT (1.0 / 120.0)
+#define PILE_BIN 4.0f
+#define PILE_RENDER_PAD_X 18.0f
+#define PILE_RENDER_PAD_TOP 16.0f
+#define PILE_RENDER_PAD_BOTTOM 8.0f
 
 struct wl_display;
 struct wl_registry;
@@ -50,6 +60,63 @@ typedef enum {
     SNOW_LAYER_OVERLAY = 3,
 } SnowLayer;
 
+typedef enum {
+    SNOW_PALETTE_CLASSIC = 0,
+    SNOW_PALETTE_WARM,
+    SNOW_PALETTE_COLD,
+    SNOW_PALETTE_NIGHT,
+    SNOW_PALETTE_CUSTOM,
+} SnowPalette;
+
+typedef struct {
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+} SnowColor;
+
+typedef struct {
+    bool enabled;
+    float density;
+    float intensity;
+    float speed;
+    float size;
+} SparkleConfig;
+
+typedef struct {
+    bool enabled;
+    bool wobble;
+    float wobble_intensity;
+    bool puffs;
+    float puff_intensity;
+    bool cursor_trail;
+    float trail_intensity;
+} LifeConfig;
+
+typedef struct {
+    bool enabled;
+    float irregularity;
+    float overhang;
+    float crest;
+} PileEdgeConfig;
+
+typedef struct {
+    bool enabled;
+    float intensity;
+    float speed;
+    float wind_threshold;
+    float height;
+} DriftConfig;
+
+typedef struct {
+    SnowPalette palette;
+    SnowColor flake;
+    SnowColor flake_accent;
+    SnowColor pile_light;
+    SnowColor pile_shadow;
+    SnowColor highlight;
+    SnowColor stream;
+} ColorConfig;
+
 typedef struct {
     int count;
     float wind;
@@ -60,6 +127,11 @@ typedef struct {
     float rounding;
     int depth_layers;
     bool snowmen;
+    ColorConfig colors;
+    SparkleConfig sparkles;
+    LifeConfig life;
+    PileEdgeConfig pile_edges;
+    DriftConfig drifts;
 } Config;
 
 typedef struct {
@@ -232,12 +304,46 @@ typedef struct {
     float area;
     float land_offset;
     float land_age;
+    float spin_rate;
+    float spin_phase;
     int pile_key;
     SpriteShape shape;
     uint8_t layer;
+    uint8_t color;
     bool landed;
     bool debris;
 } Flake;
+
+typedef enum {
+    FX_NONE = 0,
+    FX_SPARKLE,
+    FX_PUFF,
+    FX_DUST,
+    FX_STREAM,
+} FxKind;
+
+typedef struct {
+    FxKind kind;
+    bool active;
+    float x;
+    float y;
+    float prev_x;
+    float prev_y;
+    float vx;
+    float vy;
+    float radius;
+    float radius0;
+    float length;
+    float alpha;
+    float age;
+    float life;
+    float phase;
+    float drag;
+    float gravity;
+    float grow;
+    int pile_key;
+    uint8_t tint;
+} FxParticle;
 
 typedef struct {
     int key;
@@ -308,6 +414,11 @@ typedef struct {
     float cursor_vx;
     float cursor_vy;
     float cursor_radius;
+    FxParticle fx[MAX_FX];
+    int fx_count;
+    float sparkle_accum;
+    float trail_accum;
+    float drift_accum;
     uint64_t rng;
 } SnowScene;
 
@@ -512,6 +623,7 @@ const Sprite *sprites_pick(const Sprites *sprites, SpriteShape shape, float radi
 
 /* render.c */
 void render_init(void);
+void render_set_palette(const Config *cfg);
 uint64_t monotonic_ns(void);
 bool render_commit(Output *output, uint64_t now_ns);
 bool render_commit_transparent(Output *output);
