@@ -1,5 +1,5 @@
 project('mangosnow', 'c',
-  version : '0.7.0',
+  version : '0.8.0',
   license : 'MIT',
   default_options : [
     'c_std=c11',
@@ -63,6 +63,9 @@ src_inc = include_directories('src')
 
 core_sources = [
   'src/config.c',
+  'src/config_options.c',
+  'src/config_watch.c',
+  'src/bar_config.c',
   'src/config_toml.c',
   'src/snow.c',
   'src/snow_flake.c',
