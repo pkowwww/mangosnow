@@ -24,6 +24,7 @@ inside a mango session:
 mangosnow                          # or ./build/mangosnow
 mangosnow --count 500 --wind 20    # more snow, more wind
 mangosnow --snowmen on             # snowmen and snowballs
+mangosnow --season leaves          # autumn foliage instead of snow
 ```
 
 `mangosnow --help` lists all flags.
@@ -46,6 +47,7 @@ layer = "overlay"  # background | bottom | top | overlay
 rounding = 0       # window corner radius
 depth_layers = 3   # parallax layers: 1..3
 snowmen = false    # snowmen and snowballs
+season = "snow"    # snow | leaves | petals
 
 [colors]
 palette = "classic" # classic | warm | cold | night | custom
@@ -85,6 +87,11 @@ intensity = 1
 speed = 1
 wind_threshold = 14
 height = 1
+
+[season]         # motion tuning for leaves and petals
+fall = 1         # fall speed multiplier (0.1..3)
+sway = 1         # sway amplitude multiplier (0.1..3)
+spin = 1         # tumble speed multiplier (0.1..3)
 ```
 
 presets set `count`, `wind`, `wind_gust` and `melt`. keys that come after the
@@ -93,6 +100,12 @@ preset override it, and command-line flags always beat the file (for example
 as dotted paths, e.g. `--set sparkles.enabled=false` or
 `--set colors.palette=night`. changes apply on save (or
 `killall -HUP mangosnow`). only `layer` needs a restart.
+
+`season` swaps the precipitation: `leaves` drops autumn foliage with its own
+orange palette, `petals` drifts cherry blossoms in pink. the season colors
+only apply while `colors.palette` stays untouched — pick a palette or any
+explicit hex color and your colors win. piles, sparkles and drifts are
+tinted to match, and `[season]` tunes the motion.
 
 ## thanks
 
