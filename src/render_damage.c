@@ -122,14 +122,17 @@ void damage_add(Rect *rects, int *count, int capacity, Rect r, int64_t threshold
 {
     int best = -1;
     int64_t best_cost = 0;
+    int64_t r_area = rect_area(&r);
     for (int i = 0; i < *count; i++) {
         const Rect *e = &rects[i];
+        if (r.x0 >= e->x0 && r.y0 >= e->y0 && r.x1 <= e->x1 && r.y1 <= e->y1)
+            return;
         int x0 = r.x0 < e->x0 ? r.x0 : e->x0;
         int y0 = r.y0 < e->y0 ? r.y0 : e->y0;
         int x1 = r.x1 > e->x1 ? r.x1 : e->x1;
         int y1 = r.y1 > e->y1 ? r.y1 : e->y1;
         int64_t box_area = (int64_t)(x1 - x0) * (int64_t)(y1 - y0);
-        int64_t cost = box_area - rect_area(e) - rect_area(&r);
+        int64_t cost = box_area - rect_area(e) - r_area;
         if (best < 0 || cost < best_cost) {
             best = i;
             best_cost = cost;
@@ -265,21 +268,20 @@ bool render_commit(Output *o, uint64_t now_ns)
     compute_flake_boxes(o);
     int capacity = scene_capacity(&o->snow);
 
+    bool full_surface_damage = false;
     if (target->full_dirty) {
         render_full(o, target);
-        wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
+        full_surface_damage = true;
     } else if (o->snow.count > 350) {
         /* Dense scenes touch enough pixels that collecting and applying many
          * small damage rectangles costs more than one parallel full redraw. */
         render_full(o, target);
-        wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
+        full_surface_damage = true;
     } else if (o->damage_rects && o->cur_boxes) {
         /* Repaint only the regions whose content differs from the frame
-         * already stored in this buffer. The compositor still receives full
-         * surface damage: wlroots collapses large damage lists to the full
-         * surface and GL compositors recomposite the whole full-screen layer
-         * on every commit anyway, but skipping untouched pixels here cuts
-         * mangosnow's own rasterisation work substantially. */
+         * already stored in this buffer, then pass the same small damage
+         * rectangles to the compositor so mango can update just those areas
+         * instead of recompositing the whole transparent layer. */
         Rect *rects = o->damage_rects;
         int count = 0;
         for (int index = 0; index < capacity; index++)
@@ -296,16 +298,23 @@ bool render_commit(Output *o, uint64_t now_ns)
 
         if (damage_area > partial_limit) {
             render_full(o, target);
+            full_surface_damage = true;
         } else {
             for (int i = 0; i < count; i++) {
                 Rect r = rects[i];
                 clear_region(target, &r);
                 draw_scene_region(o, target, &r);
                 present_rect(target, &r);
+                wl_surface_damage_buffer(o->surface, r.x0, r.y0,
+                                         r.x1 - r.x0, r.y1 - r.y0);
             }
         }
-        wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
+    } else {
+        render_full(o, target);
+        full_surface_damage = true;
     }
+    if (full_surface_damage)
+        wl_surface_damage_buffer(o->surface, 0, 0, target->width, target->height);
     if (capacity > 0 && o->cur_boxes && target->boxes) {
         memcpy(target->boxes, o->cur_boxes, (size_t)capacity * sizeof(Rect));
         if (o->last_boxes)

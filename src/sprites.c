@@ -213,15 +213,19 @@ const Sprite *sprites_pick(const Sprites *sprites, SpriteShape shape, float radi
     if ((int)shape < 0 || shape >= SHAPE_COUNT || sprites->level_count <= 0)
         return NULL;
     float target = 2.0f * radius * sprite_shape_extent(shape) * scale;
-    int best = 0;
-    float best_diff = 1e30f;
-    for (int i = 0; i < sprites->level_count; i++) {
-        float diff = fabsf((float)sprites->sizes[i] - target);
-        if (diff < best_diff) {
-            best_diff = diff;
-            best = i;
-        }
+    int lo = 0;
+    int hi = sprites->level_count - 1;
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if ((float)sprites->sizes[mid] < target)
+            lo = mid + 1;
+        else
+            hi = mid;
     }
+    int best = lo;
+    if (lo > 0 && fabsf((float)sprites->sizes[lo - 1] - target) <=
+                      fabsf((float)sprites->sizes[lo] - target))
+        best = lo - 1;
     const Sprite *sprite = &sprites->sheets[(int)shape][best];
     return sprite->alpha ? sprite : NULL;
 }
