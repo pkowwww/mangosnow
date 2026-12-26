@@ -7,10 +7,11 @@
 #include <time.h>
 #include <wayland-client.h>
 
-uint32_t tint_premult[256];
-uint8_t tint_r[256];
-uint8_t tint_g[256];
-uint8_t tint_b[256];
+TintLut tint_flake;
+TintLut tint_accent;
+TintLut tint_pile_light;
+TintLut tint_highlight;
+TintLut tint_stream;
 uint8_t inv_alpha[256];
 
 bool clip_rect(const Output *o, Rect *r)

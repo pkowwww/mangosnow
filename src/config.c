@@ -1,3 +1,4 @@
+#include "config_internal.h"
 #include "mangosnow.h"
 
 #include <ctype.h>
@@ -12,8 +13,88 @@
 
 static char default_path[1024];
 
+static const SnowColor palette_classic[6] = {
+    { 250, 247, 242 }, /* flake */
+    { 250, 247, 242 }, /* flake_accent */
+    { 250, 247, 242 }, /* pile_light */
+    { 198, 191, 182 }, /* pile_shadow */
+    { 255, 253, 245 }, /* highlight */
+    { 245, 243, 238 }, /* stream */
+};
+
+static const SnowColor palette_warm[6] = {
+    { 255, 244, 224 },
+    { 255, 214, 166 },
+    { 255, 246, 228 },
+    { 210, 176, 144 },
+    { 255, 224, 166 },
+    { 255, 238, 212 },
+};
+
+static const SnowColor palette_cold[6] = {
+    { 235, 247, 255 },
+    { 185, 224, 255 },
+    { 238, 248, 255 },
+    { 162, 192, 220 },
+    { 214, 240, 255 },
+    { 220, 242, 255 },
+};
+
+static const SnowColor palette_night[6] = {
+    { 214, 228, 255 },
+    { 160, 190, 255 },
+    { 222, 232, 248 },
+    { 105, 127, 168 },
+    { 238, 244, 255 },
+    { 186, 208, 255 },
+};
+
+static const char *const palette_names[] = {
+    [SNOW_PALETTE_CLASSIC] = "classic",
+    [SNOW_PALETTE_WARM] = "warm",
+    [SNOW_PALETTE_COLD] = "cold",
+    [SNOW_PALETTE_NIGHT] = "night",
+    [SNOW_PALETTE_CUSTOM] = "custom",
+};
+
+static void apply_palette_colors(Config *cfg, SnowPalette palette)
+{
+    const SnowColor *src = palette_classic;
+    if (palette == SNOW_PALETTE_WARM)
+        src = palette_warm;
+    else if (palette == SNOW_PALETTE_COLD)
+        src = palette_cold;
+    else if (palette == SNOW_PALETTE_NIGHT)
+        src = palette_night;
+    cfg->colors.palette = palette;
+    cfg->colors.flake = src[0];
+    cfg->colors.flake_accent = src[1];
+    cfg->colors.pile_light = src[2];
+    cfg->colors.pile_shadow = src[3];
+    cfg->colors.highlight = src[4];
+    cfg->colors.stream = src[5];
+}
+
+static bool parse_palette(const char *value, SnowPalette *out)
+{
+    if (strcmp(value, "classic") == 0 || strcmp(value, "default") == 0)
+        *out = SNOW_PALETTE_CLASSIC;
+    else if (strcmp(value, "warm") == 0)
+        *out = SNOW_PALETTE_WARM;
+    else if (strcmp(value, "cold") == 0 || strcmp(value, "cool") == 0)
+        *out = SNOW_PALETTE_COLD;
+    else if (strcmp(value, "night") == 0 || strcmp(value, "dark") == 0)
+        *out = SNOW_PALETTE_NIGHT;
+    else if (strcmp(value, "custom") == 0)
+        *out = SNOW_PALETTE_CUSTOM;
+    else
+        return false;
+    return true;
+}
+
 void config_defaults(Config *cfg)
 {
+    memset(cfg, 0, sizeof(*cfg));
     cfg->count = 300;
     cfg->wind = 12.0f;
     cfg->wind_gust = 8.0f;
@@ -23,6 +104,33 @@ void config_defaults(Config *cfg)
     cfg->rounding = 0.0f;
     cfg->depth_layers = 3;
     cfg->snowmen = false;
+
+    apply_palette_colors(cfg, SNOW_PALETTE_CLASSIC);
+
+    cfg->sparkles.enabled = true;
+    cfg->sparkles.density = 1.0f;
+    cfg->sparkles.intensity = 1.0f;
+    cfg->sparkles.speed = 1.0f;
+    cfg->sparkles.size = 1.0f;
+
+    cfg->life.enabled = true;
+    cfg->life.wobble = true;
+    cfg->life.wobble_intensity = 1.0f;
+    cfg->life.puffs = true;
+    cfg->life.puff_intensity = 1.0f;
+    cfg->life.cursor_trail = true;
+    cfg->life.trail_intensity = 1.0f;
+
+    cfg->pile_edges.enabled = true;
+    cfg->pile_edges.irregularity = 0.35f;
+    cfg->pile_edges.overhang = 0.65f;
+    cfg->pile_edges.crest = 0.35f;
+
+    cfg->drifts.enabled = true;
+    cfg->drifts.intensity = 1.0f;
+    cfg->drifts.speed = 1.0f;
+    cfg->drifts.wind_threshold = 14.0f;
+    cfg->drifts.height = 1.0f;
 }
 
 const char *config_default_path(void)
@@ -31,11 +139,11 @@ const char *config_default_path(void)
     const char *home = getenv("HOME");
 
     if (xdg && *xdg) {
-        snprintf(default_path, sizeof(default_path), "%s/mangosnow/config", xdg);
+        snprintf(default_path, sizeof(default_path), "%s/mangosnow/config.toml", xdg);
     } else if (home && *home) {
-        snprintf(default_path, sizeof(default_path), "%s/.config/mangosnow/config", home);
+        snprintf(default_path, sizeof(default_path), "%s/.config/mangosnow/config.toml", home);
     } else {
-        snprintf(default_path, sizeof(default_path), ".config/mangosnow/config");
+        snprintf(default_path, sizeof(default_path), ".config/mangosnow/config.toml");
     }
     return default_path;
 }
@@ -85,6 +193,55 @@ static bool parse_bool(const char *value, bool *out)
         return true;
     }
     return false;
+}
+
+static int hex_digit(char c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+static bool parse_color(const char *value, SnowColor *out)
+{
+    if (*value != '#')
+        return false;
+    const char *s = value + 1;
+    size_t len = strlen(s);
+    if (len == 3) {
+        int r = hex_digit(s[0]);
+        int g = hex_digit(s[1]);
+        int b = hex_digit(s[2]);
+        if (r < 0 || g < 0 || b < 0)
+            return false;
+        out->r = (uint8_t)(r * 17);
+        out->g = (uint8_t)(g * 17);
+        out->b = (uint8_t)(b * 17);
+        return true;
+    }
+    if (len != 6)
+        return false;
+    int r0 = hex_digit(s[0]);
+    int r1 = hex_digit(s[1]);
+    int g0 = hex_digit(s[2]);
+    int g1 = hex_digit(s[3]);
+    int b0 = hex_digit(s[4]);
+    int b1 = hex_digit(s[5]);
+    if (r0 < 0 || r1 < 0 || g0 < 0 || g1 < 0 || b0 < 0 || b1 < 0)
+        return false;
+    out->r = (uint8_t)(r0 * 16 + r1);
+    out->g = (uint8_t)(g0 * 16 + g1);
+    out->b = (uint8_t)(b0 * 16 + b1);
+    return true;
+}
+
+static void format_color(const SnowColor *c, char out[8])
+{
+    snprintf(out, 8, "#%02x%02x%02x", (unsigned)c->r, (unsigned)c->g, (unsigned)c->b);
 }
 
 static bool parse_layer(const char *value, SnowLayer *out)
@@ -139,60 +296,226 @@ static bool apply_preset(Config *cfg, const char *value)
     return true;
 }
 
-/* Applies one 'key = value' pair. 'where' is used as the location prefix in
- * error messages (e.g. "path/config:12" or "--set"). Returns true when the
+static bool parse_bool_opt(Config *cfg, const char *value, const char *name,
+                           bool *out, const char *where)
+{
+    if (!parse_bool(value, out)) {
+        fprintf(stderr, "mangosnow: %s: invalid %s '%s' (expected true or false)\n",
+                where, name, value);
+        return false;
+    }
+    (void)cfg;
+    return true;
+}
+
+static bool parse_float_opt(float *out, const char *value, const char *name, float lo,
+                            float hi, bool strict_positive, const char *where)
+{
+    float fv;
+    if (!parse_float(value, &fv) || (strict_positive && fv <= 0.0f) || fv < lo) {
+        fprintf(stderr, "mangosnow: %s: invalid %s '%s'\n", where, name, value);
+        return false;
+    }
+    if (fv > hi)
+        fv = hi;
+    *out = fv;
+    return true;
+}
+
+static bool parse_color_opt(Config *cfg, const char *key, const char *value, const char *where)
+{
+    SnowColor *target = NULL;
+    if (strcmp(key, "flake") == 0)
+        target = &cfg->colors.flake;
+    else if (strcmp(key, "flake_accent") == 0)
+        target = &cfg->colors.flake_accent;
+    else if (strcmp(key, "pile_light") == 0)
+        target = &cfg->colors.pile_light;
+    else if (strcmp(key, "pile_shadow") == 0)
+        target = &cfg->colors.pile_shadow;
+    else if (strcmp(key, "highlight") == 0)
+        target = &cfg->colors.highlight;
+    else if (strcmp(key, "stream") == 0)
+        target = &cfg->colors.stream;
+    if (!target)
+        return false;
+    SnowColor c;
+    if (!parse_color(value, &c)) {
+        fprintf(stderr, "mangosnow: %s: invalid color '%s' for '%s' (expected #rrggbb)\n",
+                where, value, key);
+        return false;
+    }
+    *target = c;
+    return true;
+}
+
+/* Applies one fully decoded option path such as "count" or
+ * "sparkles.enabled". 'where' is used as the location prefix in error
+ * messages (e.g. "path/config.toml:12" or "--set"). Returns true when the
  * value was applied. */
-static bool option_set(Config *cfg, const char *key, const char *value, const char *where)
+bool config_option_set(Config *cfg, const char *path, const char *value, const char *where)
 {
     long iv;
     float fv;
 
-    if (strcmp(key, "preset") == 0) {
+    if (strncmp(path, "colors.", 7) == 0) {
+        const char *key = path + 7;
+        if (strcmp(key, "palette") == 0) {
+            SnowPalette palette;
+            if (!parse_palette(value, &palette)) {
+                fprintf(stderr,
+                        "mangosnow: %s: invalid palette '%s' (expected classic, warm, cold, night or custom)\n",
+                        where, value);
+                return false;
+            }
+            if (palette == SNOW_PALETTE_CUSTOM) {
+                cfg->colors.palette = SNOW_PALETTE_CUSTOM;
+            } else {
+                apply_palette_colors(cfg, palette);
+            }
+            return true;
+        }
+        if (parse_color_opt(cfg, key, value, where))
+            return true;
+        if (strcmp(key, "flake") == 0 || strcmp(key, "flake_accent") == 0 ||
+            strcmp(key, "pile_light") == 0 || strcmp(key, "pile_shadow") == 0 ||
+            strcmp(key, "highlight") == 0 || strcmp(key, "stream") == 0)
+            return false;
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
+        return false;
+    }
+
+    if (strncmp(path, "sparkles.", 9) == 0) {
+        const char *key = path + 9;
+        if (strcmp(key, "enabled") == 0)
+            return parse_bool_opt(cfg, value, "sparkles.enabled", &cfg->sparkles.enabled, where);
+        if (strcmp(key, "density") == 0) {
+            if (!parse_float(value, &fv) || fv < 0.0f) {
+                fprintf(stderr, "mangosnow: %s: invalid sparkles.density '%s'\n", where, value);
+                return false;
+            }
+            cfg->sparkles.density = fminf(4.0f, fv);
+            return true;
+        }
+        if (strcmp(key, "intensity") == 0)
+            return parse_float_opt(&cfg->sparkles.intensity, value, "sparkles.intensity",
+                                   0.0f, 2.5f, false, where);
+        if (strcmp(key, "speed") == 0)
+            return parse_float_opt(&cfg->sparkles.speed, value, "sparkles.speed",
+                                   0.1f, 5.0f, false, where);
+        if (strcmp(key, "size") == 0)
+            return parse_float_opt(&cfg->sparkles.size, value, "sparkles.size",
+                                   0.4f, 4.0f, false, where);
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
+        return false;
+    }
+
+    if (strncmp(path, "life.", 5) == 0) {
+        const char *key = path + 5;
+        if (strcmp(key, "enabled") == 0)
+            return parse_bool_opt(cfg, value, "life.enabled", &cfg->life.enabled, where);
+        if (strcmp(key, "wobble") == 0)
+            return parse_bool_opt(cfg, value, "life.wobble", &cfg->life.wobble, where);
+        if (strcmp(key, "wobble_intensity") == 0)
+            return parse_float_opt(&cfg->life.wobble_intensity, value, "life.wobble_intensity",
+                                   0.0f, 3.0f, false, where);
+        if (strcmp(key, "puffs") == 0)
+            return parse_bool_opt(cfg, value, "life.puffs", &cfg->life.puffs, where);
+        if (strcmp(key, "puff_intensity") == 0)
+            return parse_float_opt(&cfg->life.puff_intensity, value, "life.puff_intensity",
+                                   0.0f, 3.0f, false, where);
+        if (strcmp(key, "cursor_trail") == 0)
+            return parse_bool_opt(cfg, value, "life.cursor_trail", &cfg->life.cursor_trail, where);
+        if (strcmp(key, "trail_intensity") == 0)
+            return parse_float_opt(&cfg->life.trail_intensity, value, "life.trail_intensity",
+                                   0.0f, 3.0f, false, where);
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
+        return false;
+    }
+
+    if (strncmp(path, "pile_edges.", 11) == 0) {
+        const char *key = path + 11;
+        if (strcmp(key, "enabled") == 0)
+            return parse_bool_opt(cfg, value, "pile_edges.enabled", &cfg->pile_edges.enabled, where);
+        if (strcmp(key, "irregularity") == 0)
+            return parse_float_opt(&cfg->pile_edges.irregularity, value,
+                                   "pile_edges.irregularity", 0.0f, 1.5f, false, where);
+        if (strcmp(key, "overhang") == 0)
+            return parse_float_opt(&cfg->pile_edges.overhang, value, "pile_edges.overhang",
+                                   0.0f, 2.0f, false, where);
+        if (strcmp(key, "crest") == 0)
+            return parse_float_opt(&cfg->pile_edges.crest, value, "pile_edges.crest",
+                                   0.0f, 1.5f, false, where);
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
+        return false;
+    }
+
+    if (strncmp(path, "drifts.", 7) == 0) {
+        const char *key = path + 7;
+        if (strcmp(key, "enabled") == 0)
+            return parse_bool_opt(cfg, value, "drifts.enabled", &cfg->drifts.enabled, where);
+        if (strcmp(key, "intensity") == 0)
+            return parse_float_opt(&cfg->drifts.intensity, value, "drifts.intensity",
+                                   0.0f, 4.0f, false, where);
+        if (strcmp(key, "speed") == 0)
+            return parse_float_opt(&cfg->drifts.speed, value, "drifts.speed",
+                                   0.1f, 5.0f, false, where);
+        if (strcmp(key, "wind_threshold") == 0)
+            return parse_float_opt(&cfg->drifts.wind_threshold, value, "drifts.wind_threshold",
+                                   0.0f, 500.0f, false, where);
+        if (strcmp(key, "height") == 0)
+            return parse_float_opt(&cfg->drifts.height, value, "drifts.height",
+                                   0.25f, 4.0f, false, where);
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
+        return false;
+    }
+
+    if (strcmp(path, "preset") == 0) {
         if (!apply_preset(cfg, value)) {
             fprintf(stderr, "mangosnow: %s: invalid preset '%s' (expected calm, normal or blizzard)\n",
                     where, value);
             return false;
         }
-    } else if (strcmp(key, "count") == 0 || strcmp(key, "snowflakes") == 0 ||
-               strcmp(key, "amount") == 0) {
+    } else if (strcmp(path, "count") == 0 || strcmp(path, "snowflakes") == 0 ||
+               strcmp(path, "amount") == 0) {
         if (!parse_long(value, &iv) || iv < 0) {
             fprintf(stderr, "mangosnow: %s: invalid count '%s'\n", where, value);
             return false;
         }
         cfg->count = iv > MAX_FLAKES ? MAX_FLAKES : (int)iv;
-    } else if (strcmp(key, "wind") == 0) {
+    } else if (strcmp(path, "wind") == 0) {
         if (!parse_float(value, &fv)) {
             fprintf(stderr, "mangosnow: %s: invalid wind '%s'\n", where, value);
             return false;
         }
         cfg->wind = fmaxf(-500.0f, fminf(500.0f, fv));
-    } else if (strcmp(key, "wind_gust") == 0 || strcmp(key, "gust") == 0) {
+    } else if (strcmp(path, "wind_gust") == 0 || strcmp(path, "gust") == 0) {
         if (!parse_float(value, &fv) || fv < 0.0f) {
             fprintf(stderr, "mangosnow: %s: invalid wind_gust '%s'\n", where, value);
             return false;
         }
         cfg->wind_gust = fminf(500.0f, fv);
-    } else if (strcmp(key, "depth_layers") == 0) {
+    } else if (strcmp(path, "depth_layers") == 0) {
         if (!parse_long(value, &iv) || iv < 1) {
             fprintf(stderr, "mangosnow: %s: invalid depth_layers '%s' (expected 1..3)\n",
                     where, value);
             return false;
         }
         cfg->depth_layers = iv > 3 ? 3 : (int)iv;
-    } else if (strcmp(key, "fps") == 0) {
+    } else if (strcmp(path, "fps") == 0) {
         if (!parse_long(value, &iv) || iv < 1) {
             fprintf(stderr, "mangosnow: %s: invalid fps '%s'\n", where, value);
             return false;
         }
         cfg->fps = iv > 240 ? 240 : (int)iv;
-    } else if (strcmp(key, "melt") == 0 || strcmp(key, "melt_time") == 0 ||
-               strcmp(key, "melt_seconds") == 0) {
+    } else if (strcmp(path, "melt") == 0 || strcmp(path, "melt_time") == 0 ||
+               strcmp(path, "melt_seconds") == 0) {
         if (!parse_float(value, &fv) || fv <= 0.0f) {
             fprintf(stderr, "mangosnow: %s: invalid melt time '%s'\n", where, value);
             return false;
         }
         cfg->melt = fmaxf(1.0f, fminf(86400.0f, fv));
-    } else if (strcmp(key, "layer") == 0) {
+    } else if (strcmp(path, "layer") == 0) {
         SnowLayer layer;
         if (!parse_layer(value, &layer)) {
             fprintf(stderr, "mangosnow: %s: invalid layer '%s' (expected background, bottom, top or overlay)\n",
@@ -200,23 +523,18 @@ static bool option_set(Config *cfg, const char *key, const char *value, const ch
             return false;
         }
         cfg->layer = layer;
-    } else if (strcmp(key, "rounding") == 0 || strcmp(key, "corner_radius") == 0 ||
-               strcmp(key, "radius") == 0) {
+    } else if (strcmp(path, "rounding") == 0 || strcmp(path, "corner_radius") == 0 ||
+               strcmp(path, "radius") == 0) {
         if (!parse_float(value, &fv) || fv < 0.0f) {
             fprintf(stderr, "mangosnow: %s: invalid rounding '%s'\n", where, value);
             return false;
         }
         cfg->rounding = fminf(64.0f, fv);
-    } else if (strcmp(key, "snowmen") == 0 || strcmp(key, "snowballs") == 0) {
-        bool bv;
-        if (!parse_bool(value, &bv)) {
-            fprintf(stderr, "mangosnow: %s: invalid snowmen '%s' (expected on or off)\n",
-                    where, value);
+    } else if (strcmp(path, "snowmen") == 0 || strcmp(path, "snowballs") == 0) {
+        if (!parse_bool_opt(cfg, value, "snowmen", &cfg->snowmen, where))
             return false;
-        }
-        cfg->snowmen = bv;
     } else {
-        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, key);
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
         return false;
     }
     return true;
@@ -243,11 +561,17 @@ bool config_apply_override_where(Config *cfg, const char *pair, const char *wher
     *eq = '\0';
     char *key = trim(text);
     char *value = trim(eq + 1);
+    size_t vlen = strlen(value);
+    if (vlen >= 2 && ((value[0] == '"' && value[vlen - 1] == '"') ||
+                      (value[0] == '\'' && value[vlen - 1] == '\''))) {
+        value[vlen - 1] = '\0';
+        value++;
+    }
     if (*key == '\0' || *value == '\0') {
         fprintf(stderr, "mangosnow: %s '%s': empty key or value\n", where, pair);
         return false;
     }
-    return option_set(cfg, key, value, where);
+    return config_option_set(cfg, key, value, where);
 }
 
 bool config_apply_override(Config *cfg, const char *pair)
@@ -264,18 +588,68 @@ void config_print(const Config *cfg)
         [SNOW_LAYER_OVERLAY] = "overlay",
     };
     int layer = (int)cfg->layer;
+    int palette = (int)cfg->colors.palette;
+    const char *layer_name =
+        layer >= 0 && layer < (int)(sizeof(layer_names) / sizeof(layer_names[0]))
+            ? layer_names[layer] : "overlay";
+    const char *palette_name =
+        palette >= 0 && palette < (int)(sizeof(palette_names) / sizeof(palette_names[0]))
+            ? palette_names[palette] : "classic";
+    char flake[8], accent[8], light[8], shadow[8], highlight[8], stream[8];
+    format_color(&cfg->colors.flake, flake);
+    format_color(&cfg->colors.flake_accent, accent);
+    format_color(&cfg->colors.pile_light, light);
+    format_color(&cfg->colors.pile_shadow, shadow);
+    format_color(&cfg->colors.highlight, highlight);
+    format_color(&cfg->colors.stream, stream);
 
     printf("count = %d\n", cfg->count);
     printf("wind = %g\n", (double)cfg->wind);
     printf("wind_gust = %g\n", (double)cfg->wind_gust);
     printf("fps = %d\n", cfg->fps);
     printf("melt = %g\n", (double)cfg->melt);
-    printf("layer = %s\n",
-           layer >= 0 && layer < (int)(sizeof(layer_names) / sizeof(layer_names[0]))
-               ? layer_names[layer] : "overlay");
+    printf("layer = \"%s\"\n", layer_name);
     printf("rounding = %g\n", (double)cfg->rounding);
     printf("depth_layers = %d\n", cfg->depth_layers);
-    printf("snowmen = %s\n", cfg->snowmen ? "on" : "off");
+    printf("snowmen = %s\n", cfg->snowmen ? "true" : "false");
+
+    printf("\n[colors]\n");
+    printf("palette = \"%s\"\n", palette_name);
+    printf("flake = \"%s\"\n", flake);
+    printf("flake_accent = \"%s\"\n", accent);
+    printf("pile_light = \"%s\"\n", light);
+    printf("pile_shadow = \"%s\"\n", shadow);
+    printf("highlight = \"%s\"\n", highlight);
+    printf("stream = \"%s\"\n", stream);
+
+    printf("\n[sparkles]\n");
+    printf("enabled = %s\n", cfg->sparkles.enabled ? "true" : "false");
+    printf("density = %g\n", (double)cfg->sparkles.density);
+    printf("intensity = %g\n", (double)cfg->sparkles.intensity);
+    printf("speed = %g\n", (double)cfg->sparkles.speed);
+    printf("size = %g\n", (double)cfg->sparkles.size);
+
+    printf("\n[life]\n");
+    printf("enabled = %s\n", cfg->life.enabled ? "true" : "false");
+    printf("wobble = %s\n", cfg->life.wobble ? "true" : "false");
+    printf("wobble_intensity = %g\n", (double)cfg->life.wobble_intensity);
+    printf("puffs = %s\n", cfg->life.puffs ? "true" : "false");
+    printf("puff_intensity = %g\n", (double)cfg->life.puff_intensity);
+    printf("cursor_trail = %s\n", cfg->life.cursor_trail ? "true" : "false");
+    printf("trail_intensity = %g\n", (double)cfg->life.trail_intensity);
+
+    printf("\n[pile_edges]\n");
+    printf("enabled = %s\n", cfg->pile_edges.enabled ? "true" : "false");
+    printf("irregularity = %g\n", (double)cfg->pile_edges.irregularity);
+    printf("overhang = %g\n", (double)cfg->pile_edges.overhang);
+    printf("crest = %g\n", (double)cfg->pile_edges.crest);
+
+    printf("\n[drifts]\n");
+    printf("enabled = %s\n", cfg->drifts.enabled ? "true" : "false");
+    printf("intensity = %g\n", (double)cfg->drifts.intensity);
+    printf("speed = %g\n", (double)cfg->drifts.speed);
+    printf("wind_threshold = %g\n", (double)cfg->drifts.wind_threshold);
+    printf("height = %g\n", (double)cfg->drifts.height);
 }
 
 bool config_load(Config *cfg, const char *path, bool explicit_path)
@@ -289,38 +663,11 @@ bool config_load(Config *cfg, const char *path, bool explicit_path)
         return true;
     }
 
-    char line_buf[512];
-    char where[1100];
-    int line = 0;
-    while (fgets(line_buf, sizeof(line_buf), file)) {
-        line++;
-        char *text = trim(line_buf);
-        if (*text == '\0' || *text == '#' || *text == ';')
-            continue;
-
-        char *eq = strchr(text, '=');
-        if (!eq) {
-            fprintf(stderr, "mangosnow: %s:%d: expected 'key = value'\n", path, line);
-            continue;
-        }
-        *eq = '\0';
-        char *key = trim(text);
-        char *value = eq + 1;
-        char *comment = strpbrk(value, "#;");
-        if (comment)
-            *comment = '\0';
-        value = trim(value);
-        if (*key == '\0' || *value == '\0') {
-            fprintf(stderr, "mangosnow: %s:%d: empty key or value\n", path, line);
-            continue;
-        }
-        snprintf(where, sizeof(where), "%s:%d", path, line);
-        option_set(cfg, key, value, where);
-    }
-
+    bool ok = config_parse_toml_stream(cfg, path, file);
     fclose(file);
-    return true;
+    return ok;
 }
+
 
 /* --- config file watcher ------------------------------------------------ */
 

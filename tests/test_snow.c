@@ -624,6 +624,89 @@ static void test_clients_and_piles(void)
     snow_free(&nopiles);
 }
 
+static void test_fx_system(void)
+{
+    Config cfg;
+    config_defaults(&cfg);
+    SnowScene scene;
+    snow_init(&scene, 640, 320, 5, 21);
+    TEST_CHECK(scene.flakes != NULL);
+    snow_set_clients(&scene, NULL, 0, "DP-1", 0, 0, 640, 320, 0.0f, NULL);
+    Pile *ground = find_pile(&scene, 0);
+    TEST_CHECK(ground != NULL);
+    if (!ground) {
+        snow_free(&scene);
+        return;
+    }
+    ground->reveal = 1.0f;
+    float fill = ground->max_height > 0.0f ? ground->max_height * 0.25f : 2.0f;
+    if (fill < 1.0f)
+        fill = 1.0f;
+    for (int i = 0; i < ground->count; i++) {
+        if (ground->open[i])
+            ground->bins[i] = fill;
+    }
+
+    TEST_CHECK(scene.fx_count == 0);
+    cfg.life.enabled = false;
+    snow_fx_land_puff(&scene, &cfg, 100.0f, 300.0f, 3.0f, false);
+    TEST_CHECK_INT(scene.fx_count, 0);
+
+    cfg.life.enabled = true;
+    snow_fx_land_puff(&scene, &cfg, 100.0f, 300.0f, 3.0f, false);
+    TEST_CHECK(scene.fx_count > 0);
+    TEST_CHECK_INT(scene.fx[0].kind, FX_PUFF);
+
+    cfg.sparkles.density = 1.0f;
+    cfg.drifts.wind_threshold = 1.0f;
+    cfg.drifts.intensity = 1.0f;
+    cfg.life.trail_intensity = 1.0f;
+    snow_set_cursor(&scene, true, 320.0f, 300.0f, 400.0f, 0.0f);
+    snow_fx_step(&scene, &cfg, 0.5f, 0.0, 20.0f);
+    snow_fx_land_puff(&scene, &cfg, 100.0f, 300.0f, 4.0f, true);
+
+    int sparkles = 0;
+    int puffs = 0;
+    int dust = 0;
+    int streams = 0;
+    for (int i = 0; i < scene.fx_count; i++) {
+        const FxParticle *p = &scene.fx[i];
+        TEST_CHECK(p->active);
+        TEST_CHECK(isfinite(p->x) && isfinite(p->y));
+        TEST_CHECK(p->age >= 0.0f && p->life > 0.0f);
+        if (p->kind == FX_SPARKLE)
+            sparkles++;
+        else if (p->kind == FX_PUFF)
+            puffs++;
+        else if (p->kind == FX_DUST)
+            dust++;
+        else if (p->kind == FX_STREAM)
+            streams++;
+    }
+    TEST_CHECK(sparkles > 0 && sparkles <= MAX_GLINTS);
+    TEST_CHECK(puffs > 0 && puffs <= MAX_PUFFS);
+    TEST_CHECK(dust > 0 && dust <= MAX_DUST);
+    TEST_CHECK(streams > 0 && streams <= MAX_STREAMS);
+    TEST_CHECK(scene.fx_count <= MAX_FX);
+
+    for (int step = 0; step < 30; step++)
+        snow_fx_step(&scene, &cfg, (float)FIXED_DT, (double)step * FIXED_DT, 20.0f);
+    TEST_CHECK(scene.fx_count <= MAX_FX);
+    for (int i = 0; i < scene.fx_count; i++) {
+        const FxParticle *p = &scene.fx[i];
+        TEST_CHECK(p->active);
+        TEST_CHECK(isfinite(p->x) && isfinite(p->y));
+    }
+
+    cfg.sparkles.enabled = false;
+    cfg.life.enabled = false;
+    cfg.drifts.enabled = false;
+    snow_fx_step(&scene, &cfg, 0.01f, 1.0, 20.0f);
+    TEST_CHECK_INT(scene.fx_count, 0);
+
+    snow_free(&scene);
+}
+
 static void test_cursor_and_pointer(void)
 {
     Config cfg;
@@ -692,6 +775,7 @@ int main(void)
     test_step_determinism_and_bounds();
     test_resize();
     test_clients_and_piles();
+    test_fx_system();
     test_cursor_and_pointer();
     return test_summary("test_snow");
 }

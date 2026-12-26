@@ -1,5 +1,5 @@
 project('mangosnow', 'c',
-  version : '0.6.1',
+  version : '0.7.0',
   license : 'MIT',
   default_options : [
     'c_std=c11',
@@ -63,8 +63,10 @@ src_inc = include_directories('src')
 
 core_sources = [
   'src/config.c',
+  'src/config_toml.c',
   'src/snow.c',
   'src/snow_flake.c',
+  'src/snow_fx.c',
   'src/snow_piles.c',
   'src/snow_pile_physics.c',
   'src/snow_balls.c',
@@ -86,6 +88,7 @@ sources = [
   'src/render_piles.c',
   'src/render_balls.c',
   'src/render_flakes.c',
+  'src/render_fx.c',
   'src/render_scene.c',
   'src/render_damage.c',
   'src/wayland.c',

@@ -198,6 +198,12 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
 
         float sway_v = f->sway * f->sway_rate * cosf(t * f->sway_rate + f->phase);
         float target_vx = wind * (0.75f + 0.25f * f->depth) + sway_v;
+        if (cfg->life.enabled && cfg->life.wobble && cfg->life.wobble_intensity > 0.0f) {
+            float wob = cfg->life.wobble_intensity;
+            float flutter = sinf(t * f->sway_rate * 2.3f + f->phase * 1.7f) +
+                            0.45f * sinf(t * f->sway_rate * 4.1f + f->phase * 2.9f);
+            target_vx += flutter * 13.0f * wob * (0.5f + f->depth);
+        }
         f->vx += (target_vx - f->vx) * f->drag_x;
         f->vy += (f->fall - f->vy) * f->drag_y;
         cursor_affect(has_cursor, cursor_x, cursor_y, cursor_vx, cursor_vy, radius, dt,
@@ -216,7 +222,7 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
 
         float foot = f->y + f->radius * 0.5f;
         if (f->shape != SHAPE_BOKEH && f->vy > 0.0f &&
-            try_land(scene, f, foot_before, foot))
+            try_land(scene, cfg, f, foot_before, foot))
             continue;
 
         if (f->y > bottom)
@@ -236,7 +242,7 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
         f->x += f->vx * dt;
         f->y += f->vy * dt;
         float foot = f->y + f->radius * 0.5f;
-        bool landed = f->vy > 0.0f && debris_try_land(scene, f, foot_before, foot);
+        bool landed = f->vy > 0.0f && debris_try_land(scene, cfg, f, foot_before, foot);
         if (landed || f->y > (float)scene->height + 10.0f) {
             if (!landed) {
                 Pile *ground = find_pile(scene, 0);
@@ -314,4 +320,6 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
             pile_update(scene, pile, pdt, time, g, melt_time);
         }
     }
+
+    snow_fx_step(scene, cfg, dt, time, wind);
 }
