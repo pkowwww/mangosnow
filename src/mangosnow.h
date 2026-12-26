@@ -68,6 +68,19 @@ typedef enum {
     SNOW_PALETTE_CUSTOM,
 } SnowPalette;
 
+typedef enum {
+    SEASON_SNOW = 0,
+    SEASON_LEAVES,
+    SEASON_PETALS,
+} SnowSeason;
+
+/* Per-season motion tuning applied on top of the built-in behaviour. */
+typedef struct {
+    float fall; /* fall speed multiplier */
+    float sway; /* sway amplitude multiplier */
+    float spin; /* tumble speed multiplier */
+} SeasonTune;
+
 typedef struct {
     uint8_t r;
     uint8_t g;
@@ -115,6 +128,7 @@ typedef struct {
     SnowColor pile_shadow;
     SnowColor highlight;
     SnowColor stream;
+    bool user_colors; /* true once the user picks a palette or explicit color */
 } ColorConfig;
 
 typedef struct {
@@ -127,6 +141,8 @@ typedef struct {
     float rounding;
     int depth_layers;
     bool snowmen;
+    SnowSeason season;
+    SeasonTune season_tune;
     ColorConfig colors;
     SparkleConfig sparkles;
     LifeConfig life;
@@ -270,6 +286,8 @@ typedef enum {
     SHAPE_CRYSTAL0,
     SHAPE_CRYSTAL1,
     SHAPE_CRYSTAL2,
+    SHAPE_LEAF,
+    SHAPE_PETAL,
     SHAPE_COUNT,
 } SpriteShape;
 
@@ -387,6 +405,8 @@ typedef struct {
     int height;
     int count;
     int depth_layers;
+    SnowSeason season;
+    SeasonTune season_tune;
     Flake *flakes;
     Flake debris[MAX_DEBRIS];
     int debris_count;
@@ -580,6 +600,7 @@ bool bar_config_load(BarConfig *bar);
 bool config_apply_override(Config *cfg, const char *pair);
 bool config_apply_override_where(Config *cfg, const char *pair, const char *where);
 void config_print(const Config *cfg);
+void config_resolve_colors(Config *cfg);
 void config_watch_init(ConfigWatch *w, const char *path);
 bool config_watch_consume(ConfigWatch *w);
 void config_watch_mark_applied(ConfigWatch *w);
@@ -607,6 +628,7 @@ void snow_free(SnowScene *scene);
 void snow_resize(SnowScene *scene, int width, int height);
 void snow_set_count(SnowScene *scene, int count);
 void snow_set_depth_layers(SnowScene *scene, int layers);
+void snow_set_season(SnowScene *scene, const Config *cfg);
 void snow_step(SnowScene *scene, const Config *cfg, float dt, double time);
 void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
                       const char *monitor, int origin_x, int origin_y, int logical_w,

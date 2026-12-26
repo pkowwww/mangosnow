@@ -44,6 +44,26 @@ static const SnowColor palette_night[6] = {
     { 186, 208, 255 },
 };
 
+/* Season palettes. They only kick in while the classic palette is untouched,
+ * so explicit colors always win. */
+static const SnowColor season_leaves[6] = {
+    { 232, 142, 51 },  /* flake */
+    { 197, 84, 34 },   /* flake_accent */
+    { 217, 116, 44 },  /* pile_light */
+    { 133, 62, 22 },   /* pile_shadow */
+    { 255, 186, 104 }, /* highlight */
+    { 199, 116, 46 },  /* stream */
+};
+
+static const SnowColor season_petals[6] = {
+    { 250, 208, 224 },
+    { 244, 166, 199 },
+    { 252, 224, 236 },
+    { 210, 154, 178 },
+    { 255, 238, 245 },
+    { 249, 214, 228 },
+};
+
 static const char *const palette_names[] = {
     [SNOW_PALETTE_CLASSIC] = "classic",
     [SNOW_PALETTE_WARM] = "warm",
@@ -95,6 +115,51 @@ const char *config_palette_name(SnowPalette palette)
     return palette_names[index] ? palette_names[index] : "classic";
 }
 
+static const char *const season_names[] = {
+    [SEASON_SNOW] = "snow",
+    [SEASON_LEAVES] = "leaves",
+    [SEASON_PETALS] = "petals",
+};
+
+bool config_parse_season(const char *value, SnowSeason *out)
+{
+    if (strcmp(value, "snow") == 0 || strcmp(value, "winter") == 0)
+        *out = SEASON_SNOW;
+    else if (strcmp(value, "leaves") == 0 || strcmp(value, "autumn") == 0 ||
+             strcmp(value, "fall") == 0)
+        *out = SEASON_LEAVES;
+    else if (strcmp(value, "petals") == 0 || strcmp(value, "spring") == 0)
+        *out = SEASON_PETALS;
+    else
+        return false;
+    return true;
+}
+
+const char *config_season_name(SnowSeason season)
+{
+    int index = (int)season;
+    if (index < 0 || index >= (int)(sizeof(season_names) / sizeof(season_names[0])))
+        return "snow";
+    return season_names[index] ? season_names[index] : "snow";
+}
+
+/* Fills cfg->colors with the season's default colors while a non-snow season
+ * is active and the user has not picked colors of their own. Explicit
+ * palettes and hex colors always win. */
+void config_resolve_colors(Config *cfg)
+{
+    if (cfg->season == SEASON_SNOW || cfg->colors.user_colors)
+        return;
+    const SnowColor *src =
+        cfg->season == SEASON_LEAVES ? season_leaves : season_petals;
+    cfg->colors.flake = src[0];
+    cfg->colors.flake_accent = src[1];
+    cfg->colors.pile_light = src[2];
+    cfg->colors.pile_shadow = src[3];
+    cfg->colors.highlight = src[4];
+    cfg->colors.stream = src[5];
+}
+
 void config_format_color(const SnowColor *c, char out[8])
 {
     snprintf(out, 8, "#%02x%02x%02x", (unsigned)c->r, (unsigned)c->g, (unsigned)c->b);
@@ -112,6 +177,10 @@ void config_defaults(Config *cfg)
     cfg->rounding = 0.0f;
     cfg->depth_layers = 3;
     cfg->snowmen = false;
+    cfg->season = SEASON_SNOW;
+    cfg->season_tune.fall = 1.0f;
+    cfg->season_tune.sway = 1.0f;
+    cfg->season_tune.spin = 1.0f;
 
     config_set_palette(cfg, SNOW_PALETTE_CLASSIC);
 
@@ -185,6 +254,7 @@ void config_print(const Config *cfg)
     printf("rounding = %g\n", (double)cfg->rounding);
     printf("depth_layers = %d\n", cfg->depth_layers);
     printf("snowmen = %s\n", cfg->snowmen ? "true" : "false");
+    printf("season = \"%s\"\n", config_season_name(cfg->season));
 
     printf("\n[colors]\n");
     printf("palette = \"%s\"\n", config_palette_name(cfg->colors.palette));
@@ -223,6 +293,11 @@ void config_print(const Config *cfg)
     printf("speed = %g\n", (double)cfg->drifts.speed);
     printf("wind_threshold = %g\n", (double)cfg->drifts.wind_threshold);
     printf("height = %g\n", (double)cfg->drifts.height);
+
+    printf("\n[season]\n");
+    printf("fall = %g\n", (double)cfg->season_tune.fall);
+    printf("sway = %g\n", (double)cfg->season_tune.sway);
+    printf("spin = %g\n", (double)cfg->season_tune.spin);
 }
 
 bool config_load(Config *cfg, const char *path, bool explicit_path)

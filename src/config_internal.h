@@ -14,4 +14,10 @@ void config_set_palette(Config *cfg, SnowPalette palette);
 const char *config_palette_name(SnowPalette palette);
 void config_format_color(const SnowColor *c, char out[8]);
 
+/* Season helpers, same pattern as the palette ones. config_resolve_colors()
+ * fills in the season's default colors unless the user picked their own. */
+bool config_parse_season(const char *value, SnowSeason *out);
+const char *config_season_name(SnowSeason season);
+void config_resolve_colors(Config *cfg);
+
 #endif /* CONFIG_INTERNAL_H */
