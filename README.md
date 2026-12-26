@@ -2,7 +2,7 @@
 
 ![ci](https://github.com/pkowwww/mangosnow/actions/workflows/ci.yml/badge.svg) ![release](https://github.com/pkowwww/mangosnow/actions/workflows/release.yml/badge.svg)
 
-snow for your [mango](https://github.com/mangowm/mango) desktop. flakes fall, drift in the wind and pile up on windows and the ground. sparkles glint on the piles, landing flakes puff up dust, and gusts blow low streams across the snow. written in c.
+snow for your [mango](https://github.com/mangowm/mango) desktop. flakes fall, drift in the wind and pile up on windows and the ground. snow stays on windows across tag switches, minimization and fullscreen. sparkles glint on the piles, landing flakes puff up dust, and gusts blow low streams across the snow. written in c.
 
 ## build
 
