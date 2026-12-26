@@ -219,6 +219,9 @@ void spawn_flake(Flake *f, SnowScene *scene, bool initial, int forced_layer)
     f->sway = rng_range(rng, 6.0f, 20.0f) * lerp_f(0.6f, 1.1f, depth);
     f->sway_rate = rng_range(rng, 0.7f, 1.9f) * lerp_f(1.3f, 0.8f, depth);
     f->phase = rng_range(rng, 0.0f, TAU);
+    f->spin_rate = (rng_unit(rng) < 0.5f ? -1.0f : 1.0f) * rng_range(rng, 0.35f, 1.8f);
+    f->spin_phase = rng_range(rng, 0.0f, TAU);
+    f->color = rng_unit(rng) < 0.25f ? 1u : 0u;
     f->drag_x = 1.0f - expf(-dt / tau_x);
     f->drag_y = 1.0f - expf(-dt / tau_y);
     f->life = 0.0f;
