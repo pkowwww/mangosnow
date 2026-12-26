@@ -181,13 +181,15 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
         f->prev_y = f->y;
         if (f->landed) {
             Pile *pile = find_pile(scene, f->pile_key);
-            if (!pile || !pile->present ||
+            if (!pile || (!pile->present && !pile->dormant) ||
                 !snow_pile_open_at(pile, pile->x + f->land_offset)) {
                 f->landed = false;
                 f->vx = 0.0f;
                 f->vy = 0.0f;
                 continue;
             }
+            if (pile->dormant)
+                continue;
             f->x = pile->x + f->land_offset;
             f->y = pile->y - snow_pile_height_at(pile, f->x) - f->radius * 0.35f;
             f->land_age += dt / PILE_SETTLE_TIME;
@@ -313,6 +315,8 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
         float melt_time = cfg->melt > 0.01f ? cfg->melt : 300.0f;
         for (int i = 0; i < scene->pile_count; i++) {
             Pile *pile = &scene->piles[i];
+            if (pile->dormant)
+                continue;
             pile->reveal += pdt / 0.5f;
             if (pile->reveal > 1.0f)
                 pile->reveal = 1.0f;

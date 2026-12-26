@@ -215,6 +215,20 @@ static void pile_detach_bins(SnowScene *scene, const Pile *pile, const uint8_t *
     }
 }
 
+/* A window can disappear while it is hidden on another tag. Its snow should
+ * not visibly fall from a non-existent surface, so respawn the flakes that
+ * were resting on it from the top instead. */
+static void respawn_landed(SnowScene *scene, int key)
+{
+    for (int i = 0; i < scene->count; i++) {
+        Flake *f = &scene->flakes[i];
+        if (f->landed && f->pile_key == key) {
+            f->landed = false;
+            spawn_flake(f, scene, false, f->layer);
+        }
+    }
+}
+
 static void pile_detach_all(SnowScene *scene, Pile *pile)
 {
     if (!pile || pile->count <= 0)
@@ -402,6 +416,7 @@ static void place_pile(SnowScene *scene, int key, float x, float y, float width,
     }
 
     bool was_present = pile->present;
+    bool was_dormant = pile->dormant;
     float old_y = pile->y;
     bool moved_up = was_present && y < old_y - 0.001f;
     bool small_down = was_present && !moved_up && y - old_y <= 4.0f;
@@ -413,6 +428,7 @@ static void place_pile(SnowScene *scene, int key, float x, float y, float width,
     bool height_changed = fabsf(pile->max_height - max_height) > 0.01f;
 
     if (!moved && !resized && !height_changed && was_present) {
+        pile->dormant = false;
         if (pile_reopen(scene, pile, seg_s, seg_e, seg_count))
             pile_add_damage(scene, pile);
         return;
@@ -423,10 +439,13 @@ static void place_pile(SnowScene *scene, int key, float x, float y, float width,
 
     pile_rebuild(scene, pile, nx, ny, nwidth, ncount, max_height, seg_s, seg_e, seg_count,
                  keep_snow);
+    pile->dormant = false;
     if (!pile->present) {
         pile->present = true;
-        pile->reveal = 0.0f;
-        pile->shown_reveal = 0.0f;
+        if (!was_dormant) {
+            pile->reveal = 0.0f;
+            pile->shown_reveal = 0.0f;
+        }
     }
     pile_add_damage(scene, pile);
 }
@@ -597,20 +616,27 @@ void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
         }
         bool alive_on_monitor = owner && strcmp(owner->monitor, monitor) == 0;
         if (alive_on_monitor) {
+            /* Mango keeps reporting clients on inactive tags with
+             * is_visible=false. Hide the pile instead of detaching it so the
+             * snow is still there when the user switches back. */
             if (pile->present) {
                 pile_add_damage(scene, pile);
                 pile->present = false;
             }
-            pile_detach_all(scene, pile);
-            release_landed(scene, pile->key);
+            pile->dormant = true;
             continue;
         }
+        bool was_dormant = pile->dormant;
         if (pile->present) {
             pile_add_damage(scene, pile);
             pile->present = false;
         }
-        pile_detach_all(scene, pile);
-        release_landed(scene, pile->key);
+        if (was_dormant) {
+            respawn_landed(scene, pile->key);
+        } else {
+            pile_detach_all(scene, pile);
+            release_landed(scene, pile->key);
+        }
         pile_free(pile);
         scene->piles[i] = scene->piles[scene->pile_count - 1];
         scene->pile_count--;

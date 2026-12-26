@@ -357,6 +357,7 @@ typedef struct {
     float *shown_bins;
     float shown_reveal;
     bool present;
+    bool dormant; /* client hidden on another tag/fullscreen: keep snow frozen */
     float reveal;
     float shed;
 } Pile;

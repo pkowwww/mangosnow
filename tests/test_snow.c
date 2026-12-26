@@ -624,6 +624,95 @@ static void test_clients_and_piles(void)
     snow_free(&nopiles);
 }
 
+static void test_tag_switch_preserves_snow(void)
+{
+    Config cfg;
+    config_defaults(&cfg);
+    cfg.melt = 1.0f;
+
+    SnowScene scene;
+    snow_init(&scene, 800, 600, 20, 31);
+    TEST_CHECK(scene.flakes != NULL);
+    ClientInfo c = make_client(7, "DP-1", 100, 500, 200, 100);
+    snow_set_clients(&scene, &c, 1, "DP-1", 0, 0, 800, 600, 0.0f, NULL);
+    Pile *cp = find_pile(&scene, 7);
+    TEST_CHECK(cp != NULL);
+    if (!cp) {
+        snow_free(&scene);
+        return;
+    }
+    for (int i = 0; i < cp->count; i++)
+        cp->bins[i] = 4.0f;
+    Flake *landed = &scene.flakes[0];
+    landed->landed = true;
+    landed->pile_key = 7;
+    landed->land_offset = 50.0f;
+    landed->land_age = 0.5f;
+    landed->x = cp->x + landed->land_offset;
+    landed->y = cp->y - 4.0f;
+    landed->prev_x = landed->x;
+    landed->prev_y = landed->y;
+
+    ClientInfo hidden = c;
+    hidden.visible = false;
+    snow_set_clients(&scene, &hidden, 1, "DP-1", 0, 0, 800, 600, 0.0f, NULL);
+    cp = find_pile(&scene, 7);
+    TEST_CHECK(cp != NULL);
+    if (cp) {
+        TEST_CHECK(!cp->present);
+        TEST_CHECK(cp->dormant);
+        for (int i = 0; i < cp->count; i++)
+            TEST_CHECK_NEAR(cp->bins[i], 4.0, 0.0001);
+    }
+    TEST_CHECK_INT(scene.debris_count, 0);
+    TEST_CHECK(landed->landed);
+
+    float land_y = landed->y;
+    for (int step = 0; step < 60; step++)
+        snow_step(&scene, &cfg, (float)FIXED_DT, (double)step * FIXED_DT);
+    cp = find_pile(&scene, 7);
+    TEST_CHECK(cp != NULL);
+    if (cp) {
+        TEST_CHECK(!cp->present);
+        TEST_CHECK(cp->dormant);
+        for (int i = 0; i < cp->count; i++)
+            TEST_CHECK_NEAR(cp->bins[i], 4.0, 0.0001);
+    }
+    TEST_CHECK(landed->landed);
+    TEST_CHECK_NEAR(landed->y, land_y, 0.0001);
+    TEST_CHECK(flakes_finite(&scene));
+
+    snow_set_clients(&scene, &c, 1, "DP-1", 0, 0, 800, 600, 0.0f, NULL);
+    cp = find_pile(&scene, 7);
+    TEST_CHECK(cp != NULL);
+    if (cp) {
+        TEST_CHECK(cp->present);
+        TEST_CHECK(!cp->dormant);
+        for (int i = 0; i < cp->count; i++)
+            TEST_CHECK_NEAR(cp->bins[i], 4.0, 0.0001);
+    }
+    TEST_CHECK(landed->landed);
+    TEST_CHECK_NEAR(landed->land_offset, 50.0, 0.0001);
+
+    ClientInfo minimized = c;
+    minimized.minimized = true;
+    snow_set_clients(&scene, &minimized, 1, "DP-1", 0, 0, 800, 600, 0.0f, NULL);
+    cp = find_pile(&scene, 7);
+    TEST_CHECK(cp != NULL);
+    if (cp) {
+        TEST_CHECK(!cp->present);
+        TEST_CHECK(cp->dormant);
+    }
+
+    int debris_before = scene.debris_count;
+    snow_set_clients(&scene, NULL, 0, "DP-1", 0, 0, 800, 600, 0.0f, NULL);
+    TEST_CHECK(find_pile(&scene, 7) == NULL);
+    TEST_CHECK_INT(scene.debris_count, debris_before);
+    TEST_CHECK(!landed->landed);
+
+    snow_free(&scene);
+}
+
 static void test_fx_system(void)
 {
     Config cfg;
@@ -775,6 +864,7 @@ int main(void)
     test_step_determinism_and_bounds();
     test_resize();
     test_clients_and_piles();
+    test_tag_switch_preserves_snow();
     test_fx_system();
     test_cursor_and_pointer();
     return test_summary("test_snow");
