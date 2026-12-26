@@ -69,6 +69,7 @@ void output_tick(App *app, Output *o, uint64_t now)
         snow_set_cursor(&o->snow, false, 0.0f, 0.0f, 0.0f, 0.0f);
     }
     snow_set_pointer(&o->snow, app->input_left_down, app->input_meta_down);
+    snow_set_season(&o->snow, &app->cfg);
 
     double elapsed = o->last_sim_ns ? (double)(now - o->last_sim_ns) / 1e9 : 0.0;
     if (elapsed > 0.25)

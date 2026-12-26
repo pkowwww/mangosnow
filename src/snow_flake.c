@@ -165,7 +165,7 @@ void spawn_flake(Flake *f, SnowScene *scene, bool initial, int forced_layer)
     float fall;
     float depth;
     SpriteShape shape;
-    bool bokeh = layer == 2 && rng_unit(rng) < 0.10f;
+    bool bokeh = scene->season == SEASON_SNOW && layer == 2 && rng_unit(rng) < 0.10f;
 
     if (bokeh) {
         radius = 5.0f * rng_range(rng, 1.8f, 3.2f);
@@ -201,6 +201,27 @@ void spawn_flake(Flake *f, SnowScene *scene, bool initial, int forced_layer)
             shape = pick_crystal(rng);
     }
 
+    /* Seasons trade the snow look for leaves or petals: slower fall, wider
+     * sway, faster tumble. The [season] multipliers stack on top. */
+    float season_fall = 1.0f;
+    float season_sway = 1.0f;
+    float season_spin = 1.0f;
+    if (scene->season == SEASON_LEAVES) {
+        shape = SHAPE_LEAF;
+        season_fall = 0.55f;
+        season_sway = 1.9f;
+        season_spin = 1.6f;
+    } else if (scene->season == SEASON_PETALS) {
+        shape = SHAPE_PETAL;
+        season_fall = 0.70f;
+        season_sway = 1.5f;
+        season_spin = 1.25f;
+    }
+    season_fall *= scene->season_tune.fall > 0.0f ? scene->season_tune.fall : 1.0f;
+    season_sway *= scene->season_tune.sway > 0.0f ? scene->season_tune.sway : 1.0f;
+    season_spin *= scene->season_tune.spin > 0.0f ? scene->season_tune.spin : 1.0f;
+    fall *= season_fall;
+
     float dt = (float)FIXED_DT;
     float tau_x = lerp_f(1.4f, 0.55f, depth);
     float tau_y = lerp_f(1.0f, 0.55f, depth);
@@ -216,10 +237,11 @@ void spawn_flake(Flake *f, SnowScene *scene, bool initial, int forced_layer)
     f->alpha = alpha;
     f->fall = fall;
     f->depth = depth;
-    f->sway = rng_range(rng, 6.0f, 20.0f) * lerp_f(0.6f, 1.1f, depth);
+    f->sway = rng_range(rng, 6.0f, 20.0f) * lerp_f(0.6f, 1.1f, depth) * season_sway;
     f->sway_rate = rng_range(rng, 0.7f, 1.9f) * lerp_f(1.3f, 0.8f, depth);
     f->phase = rng_range(rng, 0.0f, TAU);
-    f->spin_rate = (rng_unit(rng) < 0.5f ? -1.0f : 1.0f) * rng_range(rng, 0.35f, 1.8f);
+    f->spin_rate = (rng_unit(rng) < 0.5f ? -1.0f : 1.0f) * rng_range(rng, 0.35f, 1.8f) *
+                   season_spin;
     f->spin_phase = rng_range(rng, 0.0f, TAU);
     f->color = rng_unit(rng) < 0.25f ? 1u : 0u;
     f->drag_x = 1.0f - expf(-dt / tau_x);
@@ -255,7 +277,9 @@ bool spawn_clump_area(SnowScene *scene, float x, float y, float vx, float vy,
     f->alpha = rng_range(&scene->rng, 0.72f, 0.95f);
     f->fall = 0.0f;
     f->depth = 1.0f;
-    f->shape = SHAPE_DOT;
+    f->shape = scene->season == SEASON_LEAVES   ? SHAPE_LEAF
+               : scene->season == SEASON_PETALS ? SHAPE_PETAL
+                                                : SHAPE_DOT;
     f->life = 8.0f;
     f->drag_x = 1.0f - expf(-dt / 0.55f);
     f->drag_y = 1.0f - expf(-dt / 0.55f);
@@ -280,4 +304,3 @@ void release_landed(SnowScene *scene, int key)
         }
     }
 }
-

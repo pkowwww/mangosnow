@@ -151,6 +151,25 @@ void snow_set_depth_layers(SnowScene *scene, int layers)
     qsort(scene->flakes, (size_t)scene->count, sizeof(Flake), flake_layer_cmp);
 }
 
+/* Applies the configured season to the scene. Flakes are re-parameterised in
+ * place so a config reload can switch between snow, leaves and petals
+ * without disturbing piles or landed snow. */
+void snow_set_season(SnowScene *scene, const Config *cfg)
+{
+    if (scene->season == cfg->season &&
+        scene->season_tune.fall == cfg->season_tune.fall &&
+        scene->season_tune.sway == cfg->season_tune.sway &&
+        scene->season_tune.spin == cfg->season_tune.spin)
+        return;
+    scene->season = cfg->season;
+    scene->season_tune = cfg->season_tune;
+    if (scene->count <= 0 || !scene->flakes || scene->width <= 0 || scene->height <= 0)
+        return;
+    for (int i = 0; i < scene->count; i++)
+        spawn_flake(&scene->flakes[i], scene, true, -1);
+    qsort(scene->flakes, (size_t)scene->count, sizeof(Flake), flake_layer_cmp);
+}
+
 /* Slow, smoothly varying wind built from two octaves of Perlin noise. The
  * amplitudes add up to 1, so gusts stay inside wind +/- wind_gust. */
 float snow_wind_at(const Config *cfg, float time)

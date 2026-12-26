@@ -124,6 +124,37 @@ static float round_sprite_alpha(SpriteShape shape, float x, float y)
     }
 }
 
+/* Leaf blade: the intersection of two vertically offset circles — a pointed
+ * lens — with a short stem hanging off the lower tip. */
+static float leaf_alpha(float x, float y, int size)
+{
+    float d1 = sqrtf(x * x + (y - 0.32f) * (y - 0.32f));
+    float d2 = sqrtf(x * x + (y + 0.32f) * (y + 0.32f));
+    float d = d1 > d2 ? d1 : d2;
+    float r = 0.72f;
+    float pixel = 2.0f / (float)size;
+    float alpha = 1.0f - smoothstep(r - pixel, r + pixel, d);
+    float stem = segment_distance(x, y, 0.0f, -0.60f, 0.0f, -0.95f);
+    alpha = fmaxf(alpha, 1.0f - smoothstep(0.045f, 0.045f + pixel, stem));
+    return alpha * (1.0f - smoothstep(0.96f, 1.0f, sqrtf(x * x + y * y)));
+}
+
+/* Cherry-blossom petal: a rounded fan built from two top circles and a lower
+ * one, leaving a small notch at the top. */
+static float petal_alpha(float x, float y, int size)
+{
+    float d1 = sqrtf((x + 0.22f) * (x + 0.22f) + (y - 0.26f) * (y - 0.26f));
+    float d2 = sqrtf((x - 0.22f) * (x - 0.22f) + (y - 0.26f) * (y - 0.26f));
+    float d3 = sqrtf(x * x + (y + 0.22f) * (y + 0.22f));
+    float d = d1 < d2 ? d1 : d2;
+    if (d3 < d)
+        d = d3;
+    float r = 0.52f;
+    float pixel = 2.0f / (float)size;
+    float alpha = 1.0f - smoothstep(r - pixel, r + pixel, d);
+    return alpha * (1.0f - smoothstep(0.94f, 1.0f, sqrtf(x * x + y * y)));
+}
+
 static uint8_t *rasterize(SpriteShape shape, int size)
 {
     size_t count = (size_t)size * (size_t)size;
@@ -132,15 +163,22 @@ static uint8_t *rasterize(SpriteShape shape, int size)
         return NULL;
 
     float inv_size = 1.0f / (float)size;
-    bool crystal = shape >= SHAPE_CRYSTAL0;
+    bool crystal = shape >= SHAPE_CRYSTAL0 && shape <= SHAPE_CRYSTAL2;
     int crystal_index = crystal ? (int)shape - (int)SHAPE_CRYSTAL0 : 0;
 
     for (int py = 0; py < size; py++) {
         float y = (((float)py + 0.5f) * inv_size) * 2.0f - 1.0f;
         for (int px = 0; px < size; px++) {
             float x = (((float)px + 0.5f) * inv_size) * 2.0f - 1.0f;
-            float a = crystal ? crystal_alpha(crystal_index, x, y, size)
-                              : round_sprite_alpha(shape, x, y);
+            float a;
+            if (crystal)
+                a = crystal_alpha(crystal_index, x, y, size);
+            else if (shape == SHAPE_LEAF)
+                a = leaf_alpha(x, y, size);
+            else if (shape == SHAPE_PETAL)
+                a = petal_alpha(x, y, size);
+            else
+                a = round_sprite_alpha(shape, x, y);
             if (a < 0.0f)
                 a = 0.0f;
             else if (a > 1.0f)
@@ -203,6 +241,10 @@ float sprite_shape_extent(SpriteShape shape)
     case SHAPE_CRYSTAL1:
     case SHAPE_CRYSTAL2:
         return 1.55f;
+    case SHAPE_LEAF:
+        return 1.25f;
+    case SHAPE_PETAL:
+        return 1.15f;
     default:
         return 1.0f;
     }

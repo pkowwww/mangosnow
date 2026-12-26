@@ -39,6 +39,7 @@ void app_reload_config(App *app)
             return;
         }
     }
+    config_resolve_colors(&cfg);
     (void)bar_config_load(&app->bar_cfg);
 
     Config old = app->cfg;
@@ -90,6 +91,7 @@ static void print_usage(FILE *out, const char *argv0)
             "  --layer NAME       Same as --set layer=NAME (background|bottom|top|overlay)\n"
             "  --rounding F       Same as --set rounding=F\n"
             "  --snowmen on|off   Same as --set snowmen=on|off\n"
+            "  --season NAME      Same as --set season=NAME (snow|leaves|petals)\n"
             "  --print-config     Print the effective configuration and exit\n"
             "  --debug            Print diagnostics to stderr\n"
             "  -h, --help         Show this help\n"
@@ -97,8 +99,8 @@ static void print_usage(FILE *out, const char *argv0)
             "\n"
             "Command-line values override the config file and are re-applied on reload.\n"
             "Top-level keys: preset, count, wind, wind_gust, fps, melt, layer,\n"
-            "rounding, depth_layers, snowmen.\n"
-            "Sections: [colors], [sparkles], [life], [pile_edges], [drifts].\n"
+            "rounding, depth_layers, snowmen, season.\n"
+            "Sections: [colors], [sparkles], [life], [pile_edges], [drifts], [season].\n"
             "Dotted paths such as sparkles.enabled=false work with --set.\n"
             "Default file: ~/.config/mangosnow/config.toml\n",
             argv0);
@@ -120,6 +122,7 @@ static const struct {
     { "--layer", "layer" },
     { "--rounding", "rounding" },
     { "--snowmen", "snowmen" },
+    { "--season", "season" },
 };
 
 #define SUGAR_BUF_LEN 256
@@ -237,6 +240,7 @@ int main(int argc, char **argv)
         app.config_overrides[i] = overrides[i];
     }
     app.config_override_count = override_count;
+    config_resolve_colors(&app.cfg);
 
     if (print_config) {
         config_print(&app.cfg);

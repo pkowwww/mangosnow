@@ -26,7 +26,9 @@ bool flake_rotates(const Config *cfg, const Flake *f)
         return false;
     if (f->debris || f->landed)
         return false;
-    return f->shape >= SHAPE_CRYSTAL0 && f->shape <= SHAPE_CRYSTAL2;
+    if (f->shape >= SHAPE_CRYSTAL0 && f->shape <= SHAPE_CRYSTAL2)
+        return true;
+    return f->shape == SHAPE_LEAF || f->shape == SHAPE_PETAL;
 }
 
 float flake_spin_angle(const Output *o, const Flake *f)
