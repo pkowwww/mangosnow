@@ -199,6 +199,7 @@ static bool parse_color_opt(Config *cfg, const char *key, const char *value, con
         return false;
     }
     *target = c;
+    cfg->colors.user_colors = true;
     return true;
 }
 
@@ -226,6 +227,7 @@ bool config_option_set(Config *cfg, const char *path, const char *value, const c
             } else {
                 config_set_palette(cfg, palette);
             }
+            cfg->colors.user_colors = true;
             return true;
         }
         if (parse_color_opt(cfg, key, value, where))
@@ -323,6 +325,21 @@ bool config_option_set(Config *cfg, const char *path, const char *value, const c
         return false;
     }
 
+    if (strncmp(path, "season.", 7) == 0) {
+        const char *key = path + 7;
+        if (strcmp(key, "fall") == 0)
+            return parse_float_opt(&cfg->season_tune.fall, value, "season.fall",
+                                   0.1f, 3.0f, false, where);
+        if (strcmp(key, "sway") == 0)
+            return parse_float_opt(&cfg->season_tune.sway, value, "season.sway",
+                                   0.1f, 3.0f, false, where);
+        if (strcmp(key, "spin") == 0)
+            return parse_float_opt(&cfg->season_tune.spin, value, "season.spin",
+                                   0.1f, 3.0f, false, where);
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
+        return false;
+    }
+
     if (strcmp(path, "preset") == 0) {
         if (!apply_preset(cfg, value)) {
             fprintf(stderr, "mangosnow: %s: invalid preset '%s' (expected calm, normal or blizzard)\n",
@@ -386,6 +403,28 @@ bool config_option_set(Config *cfg, const char *path, const char *value, const c
     } else if (strcmp(path, "snowmen") == 0 || strcmp(path, "snowballs") == 0) {
         if (!parse_bool_opt(value, "snowmen", &cfg->snowmen, where))
             return false;
+    } else if (strcmp(path, "season") == 0) {
+        char name[16];
+        size_t len = strlen(value);
+        if (len >= 2 && ((value[0] == '"' && value[len - 1] == '"') ||
+                         (value[0] == '\'' && value[len - 1] == '\''))) {
+            value++;
+            len -= 2;
+        }
+        if (len == 0 || len >= sizeof(name)) {
+            fprintf(stderr, "mangosnow: %s: invalid season '%s' (expected snow, leaves or petals)\n",
+                    where, value);
+            return false;
+        }
+        memcpy(name, value, len);
+        name[len] = '\0';
+        SnowSeason season;
+        if (!config_parse_season(name, &season)) {
+            fprintf(stderr, "mangosnow: %s: invalid season '%s' (expected snow, leaves or petals)\n",
+                    where, name);
+            return false;
+        }
+        cfg->season = season;
     } else {
         fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
         return false;
