@@ -98,6 +98,11 @@ static void test_pile_geometry(void)
     p.bins = bins;
     p.open = open;
     p.shown_bins = shown;
+    p.seg_count = 2;
+    p.seg_s[0] = 0.0f;
+    p.seg_e[0] = 4.0f;
+    p.seg_s[1] = 8.0f;
+    p.seg_e[1] = 12.0f;
 
     TEST_CHECK_INT(pile_bin_at(&p, 0.0f), 0);
     TEST_CHECK_INT(pile_bin_at(&p, 3.9f), 0);
@@ -587,6 +592,40 @@ static void test_clients_and_piles(void)
         TEST_CHECK(!snow_pile_open_at(cp, 294.0f));
     }
     snow_free(&rounded);
+
+    SnowScene misaligned;
+    snow_init(&misaligned, 800, 600, 20, 12);
+    ClientInfo misaligned_client = make_client(7, "DP-1", 101, 500, 200, 100);
+    snow_set_clients(&misaligned, &misaligned_client, 1, "DP-1", 0, 0, 800, 600, 0.0f,
+                     NULL);
+    cp = find_pile(&misaligned, 7);
+    TEST_CHECK(cp != NULL);
+    if (cp) {
+        TEST_CHECK_NEAR(cp->x, 100.0, 0.0001);
+        TEST_CHECK_NEAR(cp->width, 204.0, 0.0001);
+        TEST_CHECK(!snow_pile_spans_x(cp, 100.5f));
+        TEST_CHECK(snow_pile_spans_x(cp, 101.0f));
+        TEST_CHECK(snow_pile_spans_x(cp, 300.5f));
+        TEST_CHECK(!snow_pile_spans_x(cp, 301.0f));
+        TEST_CHECK(!snow_pile_open_at(cp, 100.5f));
+        TEST_CHECK(snow_pile_open_at(cp, 101.0f));
+        TEST_CHECK(snow_pile_open_at(cp, 298.0f));
+        TEST_CHECK(!snow_pile_open_at(cp, 300.5f));
+    }
+    misaligned_client.x = 102;
+    snow_set_clients(&misaligned, &misaligned_client, 1, "DP-1", 0, 0, 800, 600, 0.0f,
+                     NULL);
+    cp = find_pile(&misaligned, 7);
+    TEST_CHECK(cp != NULL);
+    if (cp) {
+        TEST_CHECK_NEAR(cp->x, 100.0, 0.0001);
+        TEST_CHECK_NEAR(cp->width, 204.0, 0.0001);
+        TEST_CHECK(!snow_pile_spans_x(cp, 101.5f));
+        TEST_CHECK(snow_pile_spans_x(cp, 102.0f));
+        TEST_CHECK(snow_pile_spans_x(cp, 301.5f));
+        TEST_CHECK(!snow_pile_spans_x(cp, 302.0f));
+    }
+    snow_free(&misaligned);
 
     SnowScene barred;
     snow_init(&barred, 800, 600, 20, 9);

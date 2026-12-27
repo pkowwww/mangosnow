@@ -171,6 +171,10 @@ void draw_piles_region(const Output *o, Buffer *b, const Rect *clip)
         bool run_valid = false;
         for (int px = ix0; px < ix1; px++) {
             float lx = ((float)px + 0.5f) / scale_x;
+            /* Organic overhang and bin rounding must never paint snow in the
+             * empty space beside a window, bar or other covered segment. */
+            if (!snow_pile_spans_x(pile, lx))
+                continue;
             float u = (lx - pile->x) / PILE_BIN;
             float fl = floorf(u);
             int k = (int)fl;

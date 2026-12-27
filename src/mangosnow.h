@@ -26,6 +26,7 @@
 #define BAR_PILE_KEY (-1)
 #define FIXED_DT (1.0 / 120.0)
 #define PILE_BIN 4.0f
+#define PILE_SEGMENTS_MAX 64
 #define PILE_RENDER_PAD_X 18.0f
 #define PILE_RENDER_PAD_TOP 16.0f
 #define PILE_RENDER_PAD_BOTTOM 8.0f
@@ -356,6 +357,9 @@ typedef struct {
     uint8_t *open;
     float *shown_bins;
     float shown_reveal;
+    float seg_s[PILE_SEGMENTS_MAX];
+    float seg_e[PILE_SEGMENTS_MAX];
+    int seg_count;
     bool present;
     bool dormant; /* client hidden on another tag/fullscreen: keep snow frozen */
     float reveal;
@@ -613,6 +617,7 @@ void snow_set_clients(SnowScene *scene, const ClientInfo *clients, int count,
                       int logical_h, float rounding, const BarInfo *bar);
 float snow_pile_height_at(const Pile *pile, float x);
 bool snow_pile_open_at(const Pile *pile, float x);
+bool snow_pile_spans_x(const Pile *pile, float x);
 void snow_set_cursor(SnowScene *scene, bool valid, float x, float y, float vx, float vy);
 void snow_set_pointer(SnowScene *scene, bool down, bool meta);
 

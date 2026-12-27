@@ -17,7 +17,6 @@
 #define PILE_SETTLE_TIME 1.8f
 #define PILE_HEIGHT 12.0f
 #define PILE_UPDATE_DT (1.0f / 30.0f)
-#define PILE_SEGMENTS_MAX 64
 
 #define BALL_R_START_MIN 9.0f
 #define BALL_R_START_MAX 11.0f
