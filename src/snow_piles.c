@@ -28,8 +28,28 @@ int pile_bin_at(const Pile *pile, float x)
 
 bool snow_pile_open_at(const Pile *pile, float x)
 {
+    if (!snow_pile_spans_x(pile, x))
+        return false;
     int i = pile_bin_at(pile, x);
     return i >= 0 && pile->open[i] != 0;
+}
+
+bool snow_pile_spans_x(const Pile *pile, float x)
+{
+    if (!pile || pile->seg_count <= 0)
+        return false;
+    int lo = 0;
+    int hi = pile->seg_count - 1;
+    while (lo <= hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (x < pile->seg_s[mid])
+            hi = mid - 1;
+        else if (x >= pile->seg_e[mid])
+            lo = mid + 1;
+        else
+            return true;
+    }
+    return false;
 }
 
 float snow_pile_height_at(const Pile *pile, float x)
@@ -293,6 +313,39 @@ static bool pile_reopen(SnowScene *scene, Pile *pile, const float *seg_s,
     return true;
 }
 
+static void pile_store_segments(Pile *pile, const float *seg_s, const float *seg_e,
+                                int seg_count)
+{
+    int n = seg_count;
+    if (n < 0)
+        n = 0;
+    if (n > PILE_SEGMENTS_MAX)
+        n = PILE_SEGMENTS_MAX;
+    pile->seg_count = n;
+    for (int i = 0; i < n; i++) {
+        pile->seg_s[i] = seg_s[i];
+        pile->seg_e[i] = seg_e[i];
+    }
+}
+
+static bool pile_segments_differ(const Pile *pile, const float *seg_s, const float *seg_e,
+                                 int seg_count)
+{
+    int n = seg_count;
+    if (n < 0)
+        n = 0;
+    if (n > PILE_SEGMENTS_MAX)
+        n = PILE_SEGMENTS_MAX;
+    if (pile->seg_count != n)
+        return true;
+    for (int i = 0; i < n; i++) {
+        if (fabsf(pile->seg_s[i] - seg_s[i]) > 0.001f ||
+            fabsf(pile->seg_e[i] - seg_e[i]) > 0.001f)
+            return true;
+    }
+    return false;
+}
+
 static void pile_rebuild(SnowScene *scene, Pile *pile, float nx, float ny, float nwidth,
                          int ncount, float nmax, const float *seg_s, const float *seg_e,
                          int seg_count, bool keep_snow)
@@ -376,6 +429,7 @@ static void pile_rebuild(SnowScene *scene, Pile *pile, float nx, float ny, float
             nbins[i] = nmax;
     }
     memcpy(nshown, nbins, (size_t)ncount * sizeof(float));
+    pile_store_segments(pile, seg_s, seg_e, seg_count);
     pile->shown_reveal = pile->reveal;
 }
 
@@ -407,6 +461,7 @@ static void place_pile(SnowScene *scene, int key, float x, float y, float width,
         if (!pile_alloc(pile, ncount))
             return;
         pile_calc_open(nx, ncount, seg_s, seg_e, seg_count, pile->open);
+        pile_store_segments(pile, seg_s, seg_e, seg_count);
         pile->present = true;
         pile->reveal = 0.0f;
         pile->shown_reveal = 0.0f;
@@ -429,7 +484,9 @@ static void place_pile(SnowScene *scene, int key, float x, float y, float width,
 
     if (!moved && !resized && !height_changed && was_present) {
         pile->dormant = false;
-        if (pile_reopen(scene, pile, seg_s, seg_e, seg_count))
+        bool segments_changed = pile_segments_differ(pile, seg_s, seg_e, seg_count);
+        pile_store_segments(pile, seg_s, seg_e, seg_count);
+        if (pile_reopen(scene, pile, seg_s, seg_e, seg_count) || segments_changed)
             pile_add_damage(scene, pile);
         return;
     }

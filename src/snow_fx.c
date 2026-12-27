@@ -59,6 +59,8 @@ static bool pile_sample_surface(SnowScene *scene, Pile *pile, float *out_x, floa
         if (!pile->open[i] || pile->bins[i] <= 0.25f)
             continue;
         float x = pile->x + ((float)i + rng_range(&scene->rng, 0.15f, 0.85f)) * PILE_BIN;
+        if (!snow_pile_spans_x(pile, x))
+            continue;
         float h = snow_pile_height_at(pile, x);
         if (h <= 0.2f)
             continue;
