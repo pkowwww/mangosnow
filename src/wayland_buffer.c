@@ -201,12 +201,8 @@ static int create_udmabuf_buffer(App *app, Buffer *b, int width, int height)
     return 0;
 }
 
-int create_dmabuf_buffer(App *app, Buffer *b, int width, int height)
+static int create_gbm_buffer(App *app, Buffer *b, int width, int height)
 {
-    if (!app->dmabuf)
-        return -1;
-    if (create_udmabuf_buffer(app, b, width, height) == 0)
-        return 0;
     if (!app->gbm)
         return -1;
     struct gbm_bo *bo = gbm_bo_create(app->gbm, (uint32_t)width, (uint32_t)height,
@@ -288,5 +284,18 @@ int create_dmabuf_buffer(App *app, Buffer *b, int width, int height)
     b->boxes = NULL;
     wl_buffer_add_listener(wl, &buffer_listener, b);
     return 0;
+}
+
+int create_dmabuf_buffer(App *app, Buffer *b, int width, int height)
+{
+    if (!app->dmabuf)
+        return -1;
+    /* Prefer a GBM dmabuf: it lives in device memory, so the compositor can
+     * sample it directly. On NVIDIA, udmabuf system-memory buffers force the
+     * compositor through an expensive upload path and raise its CPU usage by
+     * ~15%. Keep udmabuf as a fallback when GBM is unavailable. */
+    if (create_gbm_buffer(app, b, width, height) == 0)
+        return 0;
+    return create_udmabuf_buffer(app, b, width, height);
 }
 
