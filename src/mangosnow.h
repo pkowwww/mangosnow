@@ -356,6 +356,7 @@ typedef struct {
     float *bins;
     uint8_t *open;
     float *shown_bins;
+    uint8_t *cut;
     float shown_reveal;
     float seg_s[PILE_SEGMENTS_MAX];
     float seg_e[PILE_SEGMENTS_MAX];

@@ -202,6 +202,7 @@ static void test_pile_update(void)
     float bins[4] = { 5.0f, 5.0f, 5.0f, 5.0f };
     float shown[4] = { 0 };
     uint8_t open[4] = { 1, 1, 1, 1 };
+    uint8_t cut[4] = { 0, 0, 0, 0 };
     Pile p;
     memset(&p, 0, sizeof(p));
     p.key = 0;
@@ -213,6 +214,7 @@ static void test_pile_update(void)
     p.bins = bins;
     p.open = open;
     p.shown_bins = shown;
+    p.cut = cut;
 
     pile_update(&scene, &p, 1.0f / 30.0f, 0.0, 0.0f, 300.0f);
     for (int i = 0; i < 4; i++) {
@@ -237,6 +239,11 @@ static void test_pile_update(void)
     TEST_CHECK_NEAR(bins[1], 0.0f, 0.000001);
     TEST_CHECK(bins[0] > 4.9f && bins[0] < 5.01f);
     TEST_CHECK(bins[2] > 4.9f && bins[2] < 5.01f);
+
+    cut[1] = 1;
+    pile_update(&scene, &p, 1.0f / 30.0f, 0.0, 1.0f, 300.0f);
+    TEST_CHECK_NEAR(bins[1], 0.0f, 0.000001);
+    cut[1] = 0;
 
     memset(bins, 0, sizeof(bins));
     pile_update(&scene, &p, 1.0f, 0.0, 0.0f, 1.0f);
