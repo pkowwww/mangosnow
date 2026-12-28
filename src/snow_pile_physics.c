@@ -94,19 +94,18 @@ bool debris_try_land(SnowScene *scene, const Config *cfg, Flake *flake, float fo
     return true;
 }
 
-static void pile_settle_edge(SnowScene *scene, Pile *pile, int edge, float slide, float smooth,
+static void pile_settle_edge(SnowScene *scene, Pile *pile, int edge, float slide,
                              float max_step, bool walled, bool spawn)
 {
     int left = (edge > 0 && pile->open[edge - 1]) ? edge - 1 : -1;
     int right = (edge < pile->count && pile->open[edge]) ? edge : -1;
     if (left >= 0 && right >= 0) {
         float diff = pile->bins[left] - pile->bins[right];
-        float flow = diff * smooth;
         float adiff = fabsf(diff);
-        if (adiff > max_step) {
-            float extra = (adiff - max_step) * 0.5f * slide;
-            flow += diff > 0.0f ? extra : -extra;
-        }
+        if (adiff <= max_step)
+            return;
+        float excess = (adiff - max_step) * 0.5f * slide;
+        float flow = diff > 0.0f ? excess : -excess;
         pile->bins[left] -= flow;
         pile->bins[right] += flow;
     } else if (left >= 0 || right >= 0) {
@@ -156,13 +155,10 @@ void pile_update(SnowScene *scene, Pile *pile, float dt, double time, float grow
     float slide = dt * 10.0f;
     if (slide > 0.5f)
         slide = 0.5f;
-    float smooth = dt * 0.12f;
-    if (smooth > 0.2f)
-        smooth = 0.2f;
     bool walled = pile->key == 0;
     bool spawn = pile->present;
     for (int edge = 0; edge <= count; edge++)
-        pile_settle_edge(scene, pile, edge, slide, smooth, max_step, walled, spawn);
+        pile_settle_edge(scene, pile, edge, slide, max_step, walled, spawn);
     for (int edge = count; edge >= 0; edge--)
-        pile_settle_edge(scene, pile, edge, slide, smooth, max_step, walled, spawn);
+        pile_settle_edge(scene, pile, edge, slide, max_step, walled, spawn);
 }
