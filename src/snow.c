@@ -287,6 +287,8 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
                         amount = 1.0f;
                     float taken = pile->bins[i] * amount;
                     pile->bins[i] -= taken;
+                    if (taken > 0.0f && pile->cut)
+                        pile->cut[i] = 1;
                     knocked += taken * PILE_BIN;
                 }
                 pile->shed += knocked;

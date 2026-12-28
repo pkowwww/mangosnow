@@ -16,6 +16,8 @@ void pile_deposit(Pile *pile, float x, float area)
         int i = center + k - 3;
         if (i < 0 || i >= pile->count || !pile->open[i])
             continue;
+        if (pile->cut)
+            pile->cut[i] = 0;
         float room = 1.0f - pile->bins[i] / pile->max_height;
         if (room < 0.0f)
             room = 0.0f;
@@ -100,6 +102,8 @@ static void pile_settle_edge(SnowScene *scene, Pile *pile, int edge, float slide
     int left = (edge > 0 && pile->open[edge - 1]) ? edge - 1 : -1;
     int right = (edge < pile->count && pile->open[edge]) ? edge : -1;
     if (left >= 0 && right >= 0) {
+        if ((pile->cut && (pile->cut[left] || pile->cut[right])))
+            return;
         float diff = pile->bins[left] - pile->bins[right];
         float adiff = fabsf(diff);
         if (adiff <= max_step)
@@ -142,7 +146,8 @@ void pile_update(SnowScene *scene, Pile *pile, float dt, double time, float grow
         }
         float h = pile->bins[i];
         float grow = 0.0f;
-        if (pile->max_height > 0.0f && growth > 0.0f) {
+        if (pile->max_height > 0.0f && growth > 0.0f &&
+            (!pile->cut || pile->cut[i] == 0)) {
             float lump = noise3((pile->x + (float)i * PILE_BIN) / 70.0f,
                                 (float)time * 0.02f, pile->y * 0.1f);
             float room = 1.0f - h / pile->max_height;

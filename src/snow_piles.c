@@ -82,13 +82,16 @@ static bool pile_alloc(Pile *pile, int count)
     pile->bins = calloc((size_t)count, sizeof(float));
     pile->open = malloc((size_t)count);
     pile->shown_bins = calloc((size_t)count, sizeof(float));
-    if (!pile->bins || !pile->open || !pile->shown_bins) {
+    pile->cut = calloc((size_t)count, 1);
+    if (!pile->bins || !pile->open || !pile->shown_bins || !pile->cut) {
         free(pile->bins);
         free(pile->open);
         free(pile->shown_bins);
+        free(pile->cut);
         pile->bins = NULL;
         pile->open = NULL;
         pile->shown_bins = NULL;
+        pile->cut = NULL;
         return false;
     }
     memset(pile->open, 1, (size_t)count);
@@ -104,6 +107,7 @@ void pile_free(Pile *pile)
     free(pile->bins);
     free(pile->open);
     free(pile->shown_bins);
+    free(pile->cut);
     memset(pile, 0, sizeof(*pile));
 }
 
@@ -273,6 +277,8 @@ static void pile_detach_all(SnowScene *scene, Pile *pile)
     free(mask);
     memset(pile->bins, 0, (size_t)pile->count * sizeof(float));
     memset(pile->shown_bins, 0, (size_t)pile->count * sizeof(float));
+    if (pile->cut)
+        memset(pile->cut, 0, (size_t)pile->count);
 }
 
 static bool pile_reopen(SnowScene *scene, Pile *pile, const float *seg_s,
@@ -354,15 +360,18 @@ static void pile_rebuild(SnowScene *scene, Pile *pile, float nx, float ny, float
     float *obins = pile->bins;
     uint8_t *oopen = pile->open;
     float *oshown = pile->shown_bins;
+    uint8_t *ocut = pile->cut;
 
     float *nbins = calloc((size_t)ncount, sizeof(float));
     uint8_t *nopen = malloc((size_t)ncount);
     float *nshown = calloc((size_t)ncount, sizeof(float));
+    uint8_t *ncut = calloc((size_t)ncount, 1);
     uint8_t *mask = calloc((size_t)ocount, 1);
-    if (!nbins || !nopen || !nshown || !mask) {
+    if (!nbins || !nopen || !nshown || !ncut || !mask) {
         free(nbins);
         free(nopen);
         free(nshown);
+        free(ncut);
         free(mask);
         return;
     }
@@ -385,6 +394,8 @@ static void pile_rebuild(SnowScene *scene, Pile *pile, float nx, float ny, float
                 nbins[ni] = h;
             else
                 mask[i] = 1;
+            if (ni >= 0 && ni < ncount && ocut && ocut[i])
+                ncut[ni] = 1;
         }
         for (int i = 0; i < scene->count; i++) {
             Flake *f = &scene->flakes[i];
@@ -414,6 +425,7 @@ static void pile_rebuild(SnowScene *scene, Pile *pile, float nx, float ny, float
     free(obins);
     free(oopen);
     free(oshown);
+    free(ocut);
 
     pile->x = nx;
     pile->y = ny;
@@ -423,6 +435,7 @@ static void pile_rebuild(SnowScene *scene, Pile *pile, float nx, float ny, float
     pile->bins = nbins;
     pile->open = nopen;
     pile->shown_bins = nshown;
+    pile->cut = ncut;
     pile->shed = 0.0f;
     for (int i = 0; i < ncount; i++) {
         if (nbins[i] > nmax)
