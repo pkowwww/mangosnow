@@ -143,6 +143,8 @@ static void test_pile_deposit(void)
     float bins[10] = { 0 };
     float shown[10] = { 0 };
     uint8_t open[10];
+    uint8_t cut[10] = { 0 };
+    cut[5] = 1;
     memset(open, 1, sizeof(open));
     Pile p;
     memset(&p, 0, sizeof(p));
@@ -155,8 +157,10 @@ static void test_pile_deposit(void)
     p.bins = bins;
     p.open = open;
     p.shown_bins = shown;
+    p.cut = cut;
 
     pile_deposit(&p, 120.0f, 16.0f);
+    TEST_CHECK_INT(cut[5], 0);
     TEST_CHECK_NEAR(bins[5], 0.96, 0.0001);
     TEST_CHECK_NEAR(bins[4], 0.80, 0.0001);
     TEST_CHECK_NEAR(bins[6], 0.80, 0.0001);
@@ -243,6 +247,15 @@ static void test_pile_update(void)
     cut[1] = 1;
     pile_update(&scene, &p, 1.0f / 30.0f, 0.0, 1.0f, 300.0f);
     TEST_CHECK_NEAR(bins[1], 0.0f, 0.000001);
+
+    bins[0] = 6.0f;
+    bins[1] = 5.0f;
+    bins[2] = 5.0f;
+    cut[1] = 1;
+    pile_update(&scene, &p, 1.0f / 30.0f, 0.0, 1.0f, 300.0f);
+    TEST_CHECK(bins[1] >= 4.98f && bins[1] <= 5.01f);
+    TEST_CHECK(bins[0] >= 5.98f);
+    TEST_CHECK(bins[2] >= 4.98f);
     cut[1] = 0;
 
     memset(bins, 0, sizeof(bins));
