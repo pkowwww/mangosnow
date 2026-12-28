@@ -220,6 +220,15 @@ static void test_pile_update(void)
         TEST_CHECK(bins[i] > 4.9f);
     }
 
+    bins[0] = 1.0f;
+    bins[1] = 2.0f;
+    bins[2] = 1.0f;
+    bins[3] = 1.0f;
+    pile_update(&scene, &p, 1.0f / 30.0f, 0.0, 0.0f, 300.0f);
+    TEST_CHECK(bins[0] > 0.99f && bins[0] < 1.01f);
+    TEST_CHECK(bins[1] > 1.99f && bins[1] < 2.01f);
+    TEST_CHECK(bins[2] > 0.99f && bins[2] < 1.01f);
+
     memset(bins, 0, sizeof(bins));
     pile_update(&scene, &p, 1.0f, 0.0, 0.0f, 1.0f);
     for (int i = 0; i < 4; i++)
