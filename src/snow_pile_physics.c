@@ -104,6 +104,9 @@ static void pile_settle_edge(SnowScene *scene, Pile *pile, int edge, float slide
         float adiff = fabsf(diff);
         if (adiff <= max_step)
             return;
+        if ((diff > 0.0f && pile->bins[right] < max_step) ||
+            (diff < 0.0f && pile->bins[left] < max_step))
+            return;
         float excess = (adiff - max_step) * 0.5f * slide;
         float flow = diff > 0.0f ? excess : -excess;
         pile->bins[left] -= flow;
