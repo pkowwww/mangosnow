@@ -6,15 +6,17 @@ snow for your [mango](https://github.com/mangowm/mango) desktop. flakes fall, dr
 
 ## build
 
-you need meson, ninja, wayland, wayland-protocols, libcjson, gbm (mesa) and libdrm.
+you need make (or bmake), meson, ninja, wayland, wayland-protocols, libcjson,
+gbm (mesa) and libdrm.
 
 ```bash
-meson setup build
-ninja -C build
-ninja -C build install   # optional
+make
+make test       # optional
+make install    # optional
 ```
 
-or grab a linux binary from [releases](https://github.com/pkowwww/mangosnow/releases).
+use `bmake` instead of `make` if that's your make implementation. or grab a
+linux binary from [releases](https://github.com/pkowwww/mangosnow/releases).
 
 ## run
 
