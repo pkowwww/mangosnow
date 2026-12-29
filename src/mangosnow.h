@@ -192,6 +192,7 @@ typedef struct {
     int fd;
     char path[64];
     uint64_t keys[INPUT_KEY_WORDS];
+    bool sync_lost;
 } InputDevice;
 
 typedef struct {

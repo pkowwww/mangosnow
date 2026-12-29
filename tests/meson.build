@@ -32,3 +32,10 @@ test_wayland_loop = executable('test_wayland_loop',
   dependencies : [wayland_client],
 )
 test('wayland_loop', test_wayland_loop)
+
+test_input = executable('test_input',
+  ['test_input.c', '../src/input.c'],
+  include_directories : src_inc,
+  link_args : ['-Wl,--wrap=ioctl'],
+)
+test('input', test_input)

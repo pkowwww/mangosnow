@@ -99,6 +99,35 @@ static bool set_key_mask(int fd)
     return ioctl(fd, EVIOCSMASK, &mask) == 0;
 }
 
+static bool kernel_key_down(const unsigned long *keys, unsigned int code)
+{
+    unsigned int bits_per_word = (unsigned int)(8 * sizeof(unsigned long));
+    return (keys[code / bits_per_word] & (1UL << (code % bits_per_word))) != 0;
+}
+
+static bool input_sync_device(InputDevice *dev)
+{
+    enum {
+        bits_per_word = 8 * sizeof(unsigned long),
+        key_words = (KEY_MAX + bits_per_word) / bits_per_word,
+    };
+    unsigned long keys[key_words];
+    memset(keys, 0, sizeof(keys));
+    if (ioctl(dev->fd, EVIOCGKEY(sizeof(keys)), keys) < 0) {
+        fprintf(stderr, "mangosnow: cannot resync input device '%s': %s\n",
+                dev->path, strerror(errno));
+        return false;
+    }
+
+    memset(dev->keys, 0, sizeof(dev->keys));
+    unsigned int codes[] = { BTN_LEFT, KEY_LEFTMETA, KEY_RIGHTMETA };
+    for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+        if (kernel_key_down(keys, codes[i]))
+            key_set(dev, codes[i], true);
+    }
+    return true;
+}
+
 static bool input_open_device(App *app, const char *path)
 {
     for (int i = 0; i < app->input_dev_count; i++) {
@@ -273,6 +302,22 @@ int input_read_device(App *app, int index)
         size_t count = (size_t)n / sizeof(evs[0]);
         for (size_t i = 0; i < count; i++) {
             const struct input_event *ev = &evs[i];
+            InputDevice *dev = &app->input_devs[index];
+            if (dev->sync_lost) {
+                if (ev->type == EV_SYN && ev->code == SYN_REPORT) {
+                    dev->sync_lost = false;
+                    if (!input_sync_device(dev)) {
+                        input_remove_at(app, index, &events);
+                        return events;
+                    }
+                    events |= input_recompute(app);
+                }
+                continue;
+            }
+            if (ev->type == EV_SYN && ev->code == SYN_DROPPED) {
+                dev->sync_lost = true;
+                continue;
+            }
             if (ev->type != EV_KEY)
                 continue;
             if (ev->code != BTN_LEFT && ev->code != KEY_LEFTMETA &&
@@ -280,7 +325,6 @@ int input_read_device(App *app, int index)
                 continue;
             if (ev->value != 0 && ev->value != 1)
                 continue;
-            InputDevice *dev = &app->input_devs[index];
             bool was = key_down(dev, ev->code);
             bool down = ev->value == 1;
             if (was == down)
