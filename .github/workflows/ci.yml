@@ -32,6 +32,24 @@ jobs:
           name: mangosnow
           path: build/mangosnow
 
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build libwayland-dev wayland-protocols libcjson-dev libdrm-dev libgbm-dev
+
+      - name: build with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          meson setup build-sanitized -Db_buildtype=debug -Db_sanitize=address,undefined
+          ninja -C build-sanitized
+
+      - name: test with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: meson test -C build-sanitized --print-errorlogs
+
   arch-package:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
