@@ -160,6 +160,27 @@ float snow_wind_at(const Config *cfg, float time)
     return cfg->wind + cfg->wind_gust * gust;
 }
 
+static float cursor_pile_deposit(Pile *pile, float x, float area)
+{
+    int center = pile_bin_at(pile, x);
+    if (center < 0 || area <= 0.0f)
+        return 0.0f;
+    int first = center - 3;
+    int last = center + 3;
+    if (first < 0)
+        first = 0;
+    if (last >= pile->count)
+        last = pile->count - 1;
+    float before = 0.0f;
+    for (int i = first; i <= last; i++)
+        before += pile->bins[i];
+    pile_deposit(pile, x, area);
+    float after = 0.0f;
+    for (int i = first; i <= last; i++)
+        after += pile->bins[i];
+    return (after - before) * PILE_BIN;
+}
+
 void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
 {
     float t = (float)time;
@@ -261,8 +282,8 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
         i++;
     }
 
-    /* Sweeping the pointer through lying snow knocks it off. */
-    if (has_cursor) {
+    /* A moving cursor plows snow into side banks, with overflow shedding. */
+    if (has_cursor && cfg->pile_motion.cursor_plow) {
         float cursor_speed = sqrtf(cursor_vx * cursor_vx + cursor_vy * cursor_vy);
         if (cursor_speed >= 80.0f) {
             float reach = 14.0f;
@@ -274,7 +295,7 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
                 if (cursor_x < pile->x - reach || cursor_x > pile->x + pile->width + reach ||
                     cursor_y < surface - 10.0f || cursor_y > pile->y + 8.0f)
                     continue;
-                float knocked = 0.0f;
+                float moved = 0.0f;
                 for (int i = 0; i < pile->count; i++) {
                     if (!pile->open[i] || pile->bins[i] <= 0.0f)
                         continue;
@@ -287,11 +308,15 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
                         amount = 1.0f;
                     float taken = pile->bins[i] * amount;
                     pile->bins[i] -= taken;
-                    if (taken > 0.0f && pile->cut)
-                        pile->cut[i] = 1;
-                    knocked += taken * PILE_BIN;
+                    moved += taken * PILE_BIN;
                 }
-                pile->shed += knocked;
+                float bank_offset = reach + 3.0f * PILE_BIN;
+                float deposited = cursor_pile_deposit(pile, cursor_x - bank_offset,
+                                                       moved * 0.5f) +
+                                  cursor_pile_deposit(pile, cursor_x + bank_offset,
+                                                       moved * 0.5f);
+                if (moved > deposited)
+                    pile->shed += moved - deposited;
                 while (pile->shed >= PILE_CLUMP_AREA) {
                     pile->shed -= PILE_CLUMP_AREA;
                     float x = cursor_x + rng_range(&scene->rng, -reach, reach);

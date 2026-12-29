@@ -134,6 +134,8 @@ void config_defaults(Config *cfg)
     cfg->pile_edges.overhang = 0.65f;
     cfg->pile_edges.crest = 0.35f;
 
+    cfg->pile_motion.cursor_plow = true;
+
     cfg->drifts.enabled = true;
     cfg->drifts.intensity = 1.0f;
     cfg->drifts.speed = 1.0f;
@@ -216,6 +218,9 @@ void config_print(const Config *cfg)
     printf("irregularity = %g\n", (double)cfg->pile_edges.irregularity);
     printf("overhang = %g\n", (double)cfg->pile_edges.overhang);
     printf("crest = %g\n", (double)cfg->pile_edges.crest);
+
+    printf("\n[pile_motion]\n");
+    printf("cursor_plow = %s\n", cfg->pile_motion.cursor_plow ? "true" : "false");
 
     printf("\n[drifts]\n");
     printf("enabled = %s\n", cfg->drifts.enabled ? "true" : "false");

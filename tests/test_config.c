@@ -33,6 +33,7 @@ static void test_defaults(void)
     TEST_CHECK(cfg.life.cursor_trail == true);
     TEST_CHECK(cfg.pile_edges.enabled == true);
     TEST_CHECK_NEAR(cfg.pile_edges.irregularity, 0.35, 0.0001);
+    TEST_CHECK(cfg.pile_motion.cursor_plow == true);
     TEST_CHECK(cfg.drifts.enabled == true);
     TEST_CHECK_NEAR(cfg.drifts.wind_threshold, 14.0, 0.0001);
 }
@@ -80,6 +81,9 @@ static void test_new_overrides(void)
     TEST_CHECK_NEAR(cfg.pile_edges.overhang, 2.0, 0.0001);
     TEST_CHECK(config_apply_override(&cfg, "pile_edges.crest = 9"));
     TEST_CHECK_NEAR(cfg.pile_edges.crest, 1.5, 0.0001);
+
+    TEST_CHECK(config_apply_override(&cfg, "pile_motion.cursor_plow = false"));
+    TEST_CHECK(cfg.pile_motion.cursor_plow == false);
 
     TEST_CHECK(config_apply_override(&cfg, "drifts.enabled = false"));
     TEST_CHECK(cfg.drifts.enabled == false);
@@ -275,6 +279,8 @@ static void test_override_errors_leave_config_unchanged(void)
     TEST_CHECK(!config_apply_override(&cfg, "life.enabled=perhaps"));
     TEST_CHECK(!config_apply_override(&cfg, "life.puff_intensity=-0.1"));
     TEST_CHECK(!config_apply_override(&cfg, "pile_edges.irregularity=-1"));
+    TEST_CHECK(!config_apply_override(&cfg, "pile_motion.cursor_plow=maybe"));
+    TEST_CHECK(!config_apply_override(&cfg, "pile_motion.unknown=true"));
     TEST_CHECK(!config_apply_override(&cfg, "drifts.height=0"));
     TEST_CHECK(!config_apply_override(&cfg, "drifts.wind_threshold=-1"));
     TEST_CHECK(!config_apply_override(&cfg, "drifts.nope=1"));
@@ -351,6 +357,9 @@ static void test_load_file(void)
         "overhang = 1.25\n"
         "crest = 0.5\n"
         "\n"
+        "[pile_motion]\n"
+        "cursor_plow = false\n"
+        "\n"
         "[drifts]\n"
         "enabled = false\n"
         "intensity = 2.25\n"
@@ -388,6 +397,7 @@ static void test_load_file(void)
     TEST_CHECK_NEAR(cfg.pile_edges.irregularity, 0.75, 0.0001);
     TEST_CHECK_NEAR(cfg.pile_edges.overhang, 1.25, 0.0001);
     TEST_CHECK_NEAR(cfg.pile_edges.crest, 0.5, 0.0001);
+    TEST_CHECK(cfg.pile_motion.cursor_plow == false);
     TEST_CHECK(cfg.drifts.enabled == false);
     TEST_CHECK_NEAR(cfg.drifts.intensity, 2.25, 0.0001);
     TEST_CHECK_NEAR(cfg.drifts.speed, 0.5, 0.0001);
@@ -622,6 +632,9 @@ static void test_print(void)
         "overhang = 0.65\n"
         "crest = 0.35\n"
         "\n"
+        "[pile_motion]\n"
+        "cursor_plow = true\n"
+        "\n"
         "[drifts]\n"
         "enabled = true\n"
         "intensity = 1\n"
@@ -689,6 +702,9 @@ static void test_print(void)
         "irregularity = 0.35\n"
         "overhang = 1.5\n"
         "crest = 0.35\n"
+        "\n"
+        "[pile_motion]\n"
+        "cursor_plow = true\n"
         "\n"
         "[drifts]\n"
         "enabled = true\n"
