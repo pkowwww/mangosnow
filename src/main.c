@@ -90,6 +90,7 @@ static void print_usage(FILE *out, const char *argv0)
             "  --layer NAME       Same as --set layer=NAME (background|bottom|top|overlay)\n"
             "  --rounding F       Same as --set rounding=F\n"
             "  --snowmen on|off   Same as --set snowmen=on|off\n"
+            "  --check-config     Validate the effective configuration and exit\n"
             "  --print-config     Print the effective configuration and exit\n"
             "  --debug            Print diagnostics to stderr\n"
             "  -h, --help         Show this help\n"
@@ -137,6 +138,7 @@ int main(int argc, char **argv)
     bool explicit_config = false;
     bool debug = false;
     bool print_config = false;
+    bool check_config = false;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--config") == 0) {
@@ -169,6 +171,8 @@ int main(int argc, char **argv)
             overrides[override_count++] = argv[i] + 6;
         } else if (strcmp(argv[i], "--print-config") == 0) {
             print_config = true;
+        } else if (strcmp(argv[i], "--check-config") == 0) {
+            check_config = true;
         } else if (strcmp(argv[i], "--debug") == 0) {
             debug = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
@@ -226,7 +230,10 @@ int main(int argc, char **argv)
 
     if (!config_path)
         config_path = config_default_path();
-    if (!config_load(&app.cfg, config_path, explicit_config))
+    bool config_ok = check_config
+                         ? config_load_checked(&app.cfg, config_path, explicit_config)
+                         : config_load(&app.cfg, config_path, explicit_config);
+    if (!config_ok)
         return 1;
     snprintf(app.config_path, sizeof(app.config_path), "%s", config_path);
     app.explicit_config = explicit_config;
@@ -242,6 +249,8 @@ int main(int argc, char **argv)
         config_print(&app.cfg);
         return 0;
     }
+    if (check_config)
+        return 0;
     (void)bar_config_load(&app.bar_cfg);
     config_watch_init(&app.cfg_watch, app.config_path);
     if (app.debug && app.cfg_watch.fd >= 0)

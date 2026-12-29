@@ -583,6 +583,7 @@ struct App {
 /* config.c */
 void config_defaults(Config *cfg);
 bool config_load(Config *cfg, const char *path, bool explicit_path);
+bool config_load_checked(Config *cfg, const char *path, bool explicit_path);
 const char *config_default_path(void);
 bool bar_config_load(BarConfig *bar);
 bool config_apply_override(Config *cfg, const char *pair);

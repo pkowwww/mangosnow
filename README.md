@@ -30,6 +30,10 @@ mangosnow --snowmen on             # snowmen and snowballs
 
 `mangosnow --help` lists all flags.
 
+use `mangosnow --check-config` to validate the effective config and command-line
+overrides without starting a Wayland session. Add `--config PATH` to check a
+specific file.
+
 to follow window dragging (super + left mouse), mangosnow reads `/dev/input`, so your user needs access to it.
 
 ## config

@@ -39,3 +39,16 @@ test_input = executable('test_input',
   link_args : ['-Wl,--wrap=ioctl'],
 )
 test('input', test_input)
+
+test('check_config_valid', mangosnow,
+  args : ['--check-config', '--config', meson.current_source_dir() / 'config-valid.toml'],
+)
+test('check_config_invalid', mangosnow,
+  args : ['--check-config', '--config', meson.current_source_dir() / 'config-invalid.toml'],
+  should_fail : true,
+)
+test('check_config_invalid_override', mangosnow,
+  args : ['--check-config', '--config', meson.current_source_dir() / 'config-valid.toml',
+          '--set', 'count=not-a-number'],
+  should_fail : true,
+)

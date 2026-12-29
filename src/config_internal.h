@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 bool config_option_set(Config *cfg, const char *path, const char *value, const char *where);
-bool config_parse_toml_stream(Config *cfg, const char *path, FILE *file);
+bool config_parse_toml_stream(Config *cfg, const char *path, FILE *file, bool strict);
 
 /* Shared palette helpers used by defaults, the option parser and printing. */
 bool config_parse_palette(const char *value, SnowPalette *out);
