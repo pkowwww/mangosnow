@@ -88,6 +88,9 @@ irregularity = 0.35
 overhang = 0.65
 crest = 0.35
 
+[pile_motion]    # how settled snow reacts to pointer and window movement
+cursor_plow = true
+
 [drifts]         # low wind-blown snow streams during gusts
 enabled = true
 intensity = 1

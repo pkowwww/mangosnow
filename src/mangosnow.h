@@ -101,6 +101,10 @@ typedef struct {
 } PileEdgeConfig;
 
 typedef struct {
+    bool cursor_plow;
+} PileMotionConfig;
+
+typedef struct {
     bool enabled;
     float intensity;
     float speed;
@@ -132,6 +136,7 @@ typedef struct {
     SparkleConfig sparkles;
     LifeConfig life;
     PileEdgeConfig pile_edges;
+    PileMotionConfig pile_motion;
     DriftConfig drifts;
 } Config;
 

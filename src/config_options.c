@@ -303,6 +303,15 @@ bool config_option_set(Config *cfg, const char *path, const char *value, const c
         return false;
     }
 
+    if (strncmp(path, "pile_motion.", 12) == 0) {
+        const char *key = path + 12;
+        if (strcmp(key, "cursor_plow") == 0)
+            return parse_bool_opt(value, "pile_motion.cursor_plow",
+                                  &cfg->pile_motion.cursor_plow, where);
+        fprintf(stderr, "mangosnow: %s: unknown option '%s'\n", where, path);
+        return false;
+    }
+
     if (strncmp(path, "drifts.", 7) == 0) {
         const char *key = path + 7;
         if (strcmp(key, "enabled") == 0)

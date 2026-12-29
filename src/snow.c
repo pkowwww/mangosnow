@@ -283,7 +283,7 @@ void snow_step(SnowScene *scene, const Config *cfg, float dt, double time)
     }
 
     /* A moving cursor plows snow into side banks, with overflow shedding. */
-    if (has_cursor) {
+    if (has_cursor && cfg->pile_motion.cursor_plow) {
         float cursor_speed = sqrtf(cursor_vx * cursor_vx + cursor_vy * cursor_vy);
         if (cursor_speed >= 80.0f) {
             float reach = 14.0f;

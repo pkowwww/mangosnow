@@ -920,7 +920,15 @@ static void test_cursor_and_pointer(void)
     snow_set_pointer(&scene, false, false);
     TEST_CHECK(!scene.pointer_down);
 
+    cfg.pile_motion.cursor_plow = false;
     snow_step(&scene, &cfg, (float)FIXED_DT, 0.0);
+    float disabled_plow = 0.0f;
+    for (int i = 0; i < ground->count; i++)
+        disabled_plow += ground->bins[i] * PILE_BIN;
+    TEST_CHECK_NEAR(disabled_plow, before, 0.001);
+    cfg.pile_motion.cursor_plow = true;
+
+    snow_step(&scene, &cfg, (float)FIXED_DT, FIXED_DT);
     float after = 0.0f;
     for (int i = 0; i < ground->count; i++)
         after += ground->bins[i] * PILE_BIN;
@@ -945,7 +953,7 @@ static void test_cursor_and_pointer(void)
     for (int i = center - 3; i <= center + 3; i++)
         ground->bins[i] = 5.0f;
     float shed_before = ground->shed;
-    snow_step(&scene, &cfg, (float)FIXED_DT, FIXED_DT);
+    snow_step(&scene, &cfg, (float)FIXED_DT, 2.0 * FIXED_DT);
     TEST_CHECK(ground->shed > shed_before);
     TEST_CHECK(flakes_finite(&scene));
 
