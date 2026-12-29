@@ -42,6 +42,7 @@ void poll_cursor(App *app, uint64_t now);
 void cursor_req_step(App *app, short revents, uint64_t now);
 
 bool any_output_active(const App *app);
+bool output_is_active(const Output *o);
 void output_tick(App *app, Output *o, uint64_t now);
 int compute_timeout_ms(App *app, uint64_t now);
 void check_ipc_timeouts(App *app, uint64_t now);

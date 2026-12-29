@@ -2,25 +2,6 @@
 #include "wayland_internal.h"
 #include "test_util.h"
 
-void output_tick(App *app, Output *output, uint64_t now)
-{
-    (void)app;
-    (void)output;
-    (void)now;
-}
-
-void clients_req_fail(App *app, uint64_t now)
-{
-    (void)app;
-    (void)now;
-}
-
-void cursor_req_fail(App *app, uint64_t now)
-{
-    (void)app;
-    (void)now;
-}
-
 static void test_inactive_watch_retry_is_timed(void)
 {
     App app = {0};
