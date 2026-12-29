@@ -6,6 +6,7 @@ project('mangosnow', 'c',
     'warning_level=3',
     'werror=true',
     'buildtype=release',
+    'b_lto=true',
   ],
 )
 

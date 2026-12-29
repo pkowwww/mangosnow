@@ -9,6 +9,9 @@ snow for your [mango](https://github.com/mangowm/mango) desktop. flakes fall, dr
 you need make (or bmake), meson, ninja, wayland, wayland-protocols, libcjson,
 gbm (mesa) and libdrm.
 
+Meson builds use full link-time optimization (LTO) by default; pass
+`-Db_lto=false` to disable it.
+
 ```bash
 make
 make test       # optional
