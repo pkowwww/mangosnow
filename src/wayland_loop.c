@@ -133,7 +133,8 @@ int compute_timeout_ms(App *app, uint64_t now)
         if (best < 0 || delay < best)
             best = delay;
     }
-    if (!active_any && app->clients_req.fd < 0 && app->cursor_req.fd < 0) {
+    if (!active_any && app->clients_req.fd < 0 && app->cursor_req.fd < 0 &&
+        app->watch_fd >= 0) {
         /* Fullscreen or no snow: rely only on Wayland/IPC events, no timers. */
         return -1;
     }
@@ -167,7 +168,7 @@ int compute_timeout_ms(App *app, uint64_t now)
         if (best < 0 || delay < best)
             best = delay;
     }
-    if (active_any && app->watch_fd < 0) {
+    if (app->watch_fd < 0) {
         int64_t retry_delay = timeout_delay_ms(app->next_watch_retry_ns, now);
         if (best < 0 || retry_delay < best)
             best = retry_delay;

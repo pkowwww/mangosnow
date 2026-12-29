@@ -103,9 +103,9 @@ void wayland_run(App *app)
         uint64_t now = monotonic_ns();
         check_ipc_timeouts(app, now);
         bool active_any = any_output_active(app);
+        if (app->watch_fd < 0 && now >= app->next_watch_retry_ns)
+            watch_connect(app);
         if (active_any) {
-            if (app->watch_fd < 0 && now >= app->next_watch_retry_ns)
-                watch_connect(app);
             if (now >= app->next_input_scan_ns)
                 input_scan(app, now);
             poll_clients(app, now);

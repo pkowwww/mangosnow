@@ -25,3 +25,9 @@ test_thread_pool = executable('test_thread_pool', 'test_thread_pool.c',
   dependencies : [math, threads],
 )
 test('thread_pool', test_thread_pool)
+
+test_wayland_loop = executable('test_wayland_loop',
+  ['test_wayland_loop.c', '../src/wayland_loop.c'],
+  include_directories : src_inc,
+)
+test('wayland_loop', test_wayland_loop)
