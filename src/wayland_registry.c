@@ -110,8 +110,11 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         app->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0) {
         uint32_t v = version < 4 ? version : 4;
-        if (v >= 2 && !app->dmabuf)
+        if (v >= 2 && !app->dmabuf) {
             app->dmabuf = wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, v);
+            if (app->dmabuf)
+                app->dmabuf_version = v;
+        }
     } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
         uint32_t v = version < 4 ? version : 4;
         app->layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, v);
