@@ -121,6 +121,59 @@ static void test_created_later(const char *dir)
     unlink(path);
 }
 
+static void test_created_parent_later(const char *dir)
+{
+    char parent[512];
+    char path[1024];
+    snprintf(parent, sizeof(parent), "%s/new-parent", dir);
+    snprintf(path, sizeof(path), "%s/config", parent);
+    rmdir(parent);
+
+    ConfigWatch w;
+    config_watch_init(&w, path);
+    TEST_CHECK(w.fd >= 0);
+    TEST_CHECK(w.file_wd < 0);
+    TEST_CHECK(w.dir_wd >= 0);
+
+    TEST_CHECK(test_make_dir(parent));
+    struct timespec ts = { .tv_sec = 0, .tv_nsec = 10000000L };
+    nanosleep(&ts, NULL);
+    TEST_CHECK(!config_watch_consume(&w));
+    TEST_CHECK(w.dir_wd >= 0);
+    TEST_CHECK(w.file_wd < 0);
+
+    TEST_CHECK(test_write_file(path, "count = 9\n"));
+    TEST_CHECK(wait_for_change(&w, 2000));
+    config_watch_mark_applied(&w);
+    TEST_CHECK(w.file_wd >= 0);
+    TEST_CHECK(!config_watch_consume(&w));
+
+    config_watch_stop(&w);
+    unlink(path);
+    rmdir(parent);
+}
+
+static void test_created_parent_and_file_before_poll(const char *dir)
+{
+    char parent[512];
+    char path[1024];
+    snprintf(parent, sizeof(parent), "%s/new-parent-before-poll", dir);
+    snprintf(path, sizeof(path), "%s/config", parent);
+    rmdir(parent);
+
+    ConfigWatch w;
+    config_watch_init(&w, path);
+    TEST_CHECK(w.fd >= 0);
+    TEST_CHECK(test_make_dir(parent));
+    TEST_CHECK(test_write_file(path, "count = 11\n"));
+    TEST_CHECK(wait_for_change(&w, 2000));
+    TEST_CHECK(w.file_wd >= 0);
+
+    config_watch_stop(&w);
+    unlink(path);
+    rmdir(parent);
+}
+
 int main(void)
 {
     char dir[] = "/tmp/mangosnow-test-watch-XXXXXX";
@@ -131,6 +184,8 @@ int main(void)
 
     test_existing_file_watch(dir);
     test_created_later(dir);
+    test_created_parent_later(dir);
+    test_created_parent_and_file_before_poll(dir);
     test_remove_dir(dir);
     return test_summary("test_config_watch");
 }

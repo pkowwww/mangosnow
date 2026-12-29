@@ -53,12 +53,30 @@ static void config_watch_rebuild(ConfigWatch *w)
         dir[1] = '\0';
     else
         snprintf(dir, sizeof(dir), ".");
-    w->dir_wd = inotify_add_watch(w->fd, dir, IN_CLOSE_WRITE | IN_MOVED_TO);
+
+    struct stat st;
+    snprintf(w->watch_name, sizeof(w->watch_name), "%s", w->name);
+    while (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        slash = strrchr(dir, '/');
+        if (!slash) {
+            snprintf(w->watch_name, sizeof(w->watch_name), "%.255s", dir);
+            snprintf(dir, sizeof(dir), ".");
+            break;
+        }
+        snprintf(w->watch_name, sizeof(w->watch_name), "%.255s", slash + 1);
+        if (slash == dir)
+            dir[1] = '\0';
+        else
+            *slash = '\0';
+    }
+
+    w->dir_wd = inotify_add_watch(w->fd, dir,
+                                  IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE |
+                                      IN_DELETE_SELF | IN_MOVE_SELF);
     if (w->dir_wd < 0)
         fprintf(stderr, "mangosnow: cannot watch the directory of '%s': %s\n",
                 w->path, strerror(errno));
 
-    struct stat st;
     if (stat(w->path, &st) == 0) {
         w->file_wd = inotify_add_watch(w->fd, w->path,
                                        IN_CLOSE_WRITE | IN_MOVE_SELF | IN_DELETE_SELF);
@@ -128,6 +146,11 @@ bool config_watch_consume(ConfigWatch *w)
                     strcmp(ev->name, w->name) == 0) {
                     changed = true;
                     structural = true;
+                } else if ((ev->mask & (IN_CREATE | IN_MOVED_TO)) && ev->len > 0 &&
+                           strcmp(ev->name, w->watch_name) == 0) {
+                    structural = true;
+                } else if (ev->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED)) {
+                    structural = true;
                 }
             }
         }
@@ -135,8 +158,13 @@ bool config_watch_consume(ConfigWatch *w)
             break;
     }
 
-    if (structural)
+    if (structural) {
         config_watch_rebuild(w);
+        long long size = 0;
+        long long mtime = stat_snapshot(w->path, &size);
+        if (mtime != w->mtime_ns || size != w->size)
+            changed = true;
+    }
     if (!changed)
         return false;
     long long size = 0;
