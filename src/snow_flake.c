@@ -202,7 +202,7 @@ void spawn_flake(Flake *f, SnowScene *scene, bool initial, int forced_layer)
     }
 
     float dt = (float)FIXED_DT;
-    float tau_x = lerp_f(1.4f, 0.55f, depth);
+    float tau_x = lerp_f(0.55f, 0.28f, depth);
     float tau_y = lerp_f(1.0f, 0.55f, depth);
 
     f->x = rng_range(rng, -MARGIN, (float)scene->width + MARGIN);
