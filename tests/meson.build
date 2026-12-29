@@ -25,3 +25,10 @@ test_thread_pool = executable('test_thread_pool', 'test_thread_pool.c',
   dependencies : [math, threads],
 )
 test('thread_pool', test_thread_pool)
+
+test_input = executable('test_input',
+  ['test_input.c', '../src/input.c'],
+  include_directories : src_inc,
+  link_args : ['-Wl,--wrap=ioctl'],
+)
+test('input', test_input)
