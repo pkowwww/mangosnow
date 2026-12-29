@@ -103,7 +103,7 @@ sources = [
   'src/wayland_registry.c',
 ] + protocol_sources
 
-executable('mangosnow', sources,
+mangosnow = executable('mangosnow', sources,
   include_directories : src_inc,
   link_with : core_lib,
   dependencies : [wayland_client, cjson, math, threads, gbm, libdrm],

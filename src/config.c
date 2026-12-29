@@ -225,18 +225,29 @@ void config_print(const Config *cfg)
     printf("height = %g\n", (double)cfg->drifts.height);
 }
 
-bool config_load(Config *cfg, const char *path, bool explicit_path)
+static bool config_load_with_mode(Config *cfg, const char *path,
+                                  bool explicit_path, bool strict)
 {
     FILE *file = fopen(path, "r");
     if (!file) {
-        if (explicit_path) {
+        if (explicit_path || (strict && errno != ENOENT)) {
             fprintf(stderr, "mangosnow: cannot open config '%s': %s\n", path, strerror(errno));
             return false;
         }
         return true;
     }
 
-    bool ok = config_parse_toml_stream(cfg, path, file);
+    bool ok = config_parse_toml_stream(cfg, path, file, strict);
     fclose(file);
     return ok;
+}
+
+bool config_load(Config *cfg, const char *path, bool explicit_path)
+{
+    return config_load_with_mode(cfg, path, explicit_path, false);
+}
+
+bool config_load_checked(Config *cfg, const char *path, bool explicit_path)
+{
+    return config_load_with_mode(cfg, path, explicit_path, true);
 }

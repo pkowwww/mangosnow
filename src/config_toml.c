@@ -297,13 +297,14 @@ static bool trailing_ok(const char *p, const char *end)
     return p == end || *p == '#';
 }
 
-bool config_parse_toml_stream(Config *cfg, const char *path, FILE *file)
+bool config_parse_toml_stream(Config *cfg, const char *path, FILE *file, bool strict)
 {
     char *line = NULL;
     size_t cap = 0;
     char table[64] = "";
     char where[1100];
     int line_no = 0;
+    bool valid = true;
 
     for (;;) {
         ssize_t got = getline(&line, &cap, file);
@@ -322,22 +323,26 @@ bool config_parse_toml_stream(Config *cfg, const char *path, FILE *file)
             if (text[1] == '[') {
                 fprintf(stderr, "mangosnow: %s:%d: array tables are not supported\n",
                         path, line_no);
+                valid = false;
                 continue;
             }
             char *close = strchr(text + 1, ']');
             if (!close) {
                 fprintf(stderr, "mangosnow: %s:%d: unterminated table header\n", path, line_no);
+                valid = false;
                 continue;
             }
             if (!trailing_ok(close + 1, end)) {
                 fprintf(stderr, "mangosnow: %s:%d: unexpected text after table header\n",
                         path, line_no);
+                valid = false;
                 continue;
             }
             *close = '\0';
             char *name = trim(text + 1);
             if (*name == '\0' || strlen(name) >= sizeof(table)) {
                 fprintf(stderr, "mangosnow: %s:%d: invalid table name\n", path, line_no);
+                valid = false;
                 continue;
             }
             const char *kp = name;
@@ -346,6 +351,7 @@ bool config_parse_toml_stream(Config *cfg, const char *path, FILE *file)
             if (!parse_dotted_key(&kp, kend, parsed, sizeof(parsed)) || kp != kend) {
                 fprintf(stderr, "mangosnow: %s:%d: invalid table name '%s'\n",
                         path, line_no, name);
+                valid = false;
                 continue;
             }
             snprintf(table, sizeof(table), "%s", parsed);
@@ -356,16 +362,19 @@ bool config_parse_toml_stream(Config *cfg, const char *path, FILE *file)
         char key[96];
         if (!parse_dotted_key(&p, end, key, sizeof(key)) || p >= end || *p != '=') {
             fprintf(stderr, "mangosnow: %s:%d: expected 'key = value'\n", path, line_no);
+            valid = false;
             continue;
         }
         p++;
         char value[384];
         if (!parse_toml_value(&p, end, value, sizeof(value))) {
             fprintf(stderr, "mangosnow: %s:%d: invalid TOML value\n", path, line_no);
+            valid = false;
             continue;
         }
         if (!trailing_ok(p, end)) {
             fprintf(stderr, "mangosnow: %s:%d: unexpected text after value\n", path, line_no);
+            valid = false;
             continue;
         }
 
@@ -375,8 +384,11 @@ bool config_parse_toml_stream(Config *cfg, const char *path, FILE *file)
         else
             snprintf(full, sizeof(full), "%s", key);
         snprintf(where, sizeof(where), "%s:%d", path, line_no);
-        config_option_set(cfg, full, value, where);
+        if (!config_option_set(cfg, full, value, where))
+            valid = false;
     }
+    if (ferror(file))
+        valid = false;
     free(line);
-    return true;
+    return !strict || valid;
 }
