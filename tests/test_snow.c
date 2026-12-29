@@ -882,6 +882,12 @@ static void test_cursor_and_pointer(void)
     snow_init(&scene, 800, 600, 5, 11);
     TEST_CHECK(scene.flakes != NULL);
     snow_set_clients(&scene, NULL, 0, "DP-1", 0, 0, 800, 600, 0.0f, NULL);
+    for (int i = 0; i < scene.count; i++) {
+        scene.flakes[i].y = 0.0f;
+        scene.flakes[i].prev_y = 0.0f;
+        scene.flakes[i].vy = 0.0f;
+        scene.flakes[i].fall = 0.0f;
+    }
     Pile *ground = find_pile(&scene, 0);
     TEST_CHECK(ground != NULL);
     if (!ground) {
@@ -891,9 +897,10 @@ static void test_cursor_and_pointer(void)
 
     for (int i = 0; i < ground->count; i++)
         ground->bins[i] = 5.0f;
+    int center = pile_bin_at(ground, 100.0f);
     float before = 0.0f;
     for (int i = 0; i < ground->count; i++)
-        before += ground->bins[i];
+        before += ground->bins[i] * PILE_BIN;
 
     snow_set_cursor(&scene, true, 100.0f, 595.0f, 200.0f, 0.0f);
     TEST_CHECK(scene.cursor_valid);
@@ -916,9 +923,30 @@ static void test_cursor_and_pointer(void)
     snow_step(&scene, &cfg, (float)FIXED_DT, 0.0);
     float after = 0.0f;
     for (int i = 0; i < ground->count; i++)
-        after += ground->bins[i];
-    TEST_CHECK(after < before);
-    TEST_CHECK(ground->shed > 0.0f);
+        after += ground->bins[i] * PILE_BIN;
+    after += ground->shed;
+    for (int i = 0; i < scene.debris_count; i++)
+        after += scene.debris[i].area;
+    float left_bank = 0.0f;
+    float right_bank = 0.0f;
+    for (int i = center - 9; i <= center - 4; i++)
+        left_bank += ground->bins[i];
+    for (int i = center + 4; i <= center + 9; i++)
+        right_bank += ground->bins[i];
+    TEST_CHECK_NEAR(after, before, 0.001);
+    TEST_CHECK(ground->bins[center] < 5.0f);
+    TEST_CHECK(left_bank > 30.0f);
+    TEST_CHECK(right_bank > 30.0f);
+    for (int i = 0; i < ground->count; i++)
+        TEST_CHECK_INT(ground->cut[i], 0);
+
+    for (int i = 0; i < ground->count; i++)
+        ground->bins[i] = ground->max_height;
+    for (int i = center - 3; i <= center + 3; i++)
+        ground->bins[i] = 5.0f;
+    float shed_before = ground->shed;
+    snow_step(&scene, &cfg, (float)FIXED_DT, FIXED_DT);
+    TEST_CHECK(ground->shed > shed_before);
     TEST_CHECK(flakes_finite(&scene));
 
     snow_set_cursor(&scene, false, 0.0f, 0.0f, 0.0f, 0.0f);
