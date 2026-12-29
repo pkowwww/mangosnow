@@ -44,7 +44,7 @@ jobs:
 
       - name: build with AddressSanitizer and UndefinedBehaviorSanitizer
         run: |
-          meson setup build-sanitized -Db_buildtype=debug -Db_sanitize=address,undefined
+          meson setup build-sanitized --buildtype=debug -Db_sanitize=address,undefined
           ninja -C build-sanitized
 
       - name: test with AddressSanitizer and UndefinedBehaviorSanitizer
