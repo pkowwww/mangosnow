@@ -100,6 +100,7 @@ sources = [
   'src/wayland_clients.c',
   'src/wayland_pointer.c',
   'src/wayland_loop.c',
+  'src/wayland_timeout.c',
   'src/wayland_registry.c',
 ] + protocol_sources
 
