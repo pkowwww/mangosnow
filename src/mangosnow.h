@@ -527,6 +527,7 @@ struct App {
     struct wp_fractional_scale_manager_v1 *fs_mgr;
     struct wp_viewporter *viewporter;
     struct zwp_linux_dmabuf_v1 *dmabuf;
+    uint32_t dmabuf_version;
     struct gbm_device *gbm;
     int gbm_fd;
 

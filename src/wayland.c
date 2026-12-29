@@ -9,17 +9,149 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <gbm.h>
 #include <drm_fourcc.h>
+#include <xf86drm.h>
 
 #include "fractional-scale-v1-protocol.h"
 #include "linux-dmabuf-unstable-v1-protocol.h"
 #include "viewporter-protocol.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
+
+typedef struct {
+    dev_t main_device;
+    bool have_main_device;
+} DmabufFeedback;
+
+static void feedback_done(void *data,
+                          struct zwp_linux_dmabuf_feedback_v1 *feedback)
+{
+    (void)data;
+    (void)feedback;
+}
+
+static void feedback_format_table(void *data,
+                                  struct zwp_linux_dmabuf_feedback_v1 *feedback,
+                                  int32_t fd, uint32_t size)
+{
+    (void)data;
+    (void)feedback;
+    (void)size;
+    close(fd);
+}
+
+static void feedback_main_device(void *data,
+                                 struct zwp_linux_dmabuf_feedback_v1 *feedback,
+                                 struct wl_array *device)
+{
+    (void)feedback;
+    DmabufFeedback *result = data;
+    if (device->size != sizeof(result->main_device))
+        return;
+    memcpy(&result->main_device, device->data, sizeof(result->main_device));
+    result->have_main_device = true;
+}
+
+static void feedback_tranche_done(void *data,
+                                  struct zwp_linux_dmabuf_feedback_v1 *feedback)
+{
+    (void)data;
+    (void)feedback;
+}
+
+static void feedback_tranche_target_device(
+    void *data, struct zwp_linux_dmabuf_feedback_v1 *feedback,
+    struct wl_array *device)
+{
+    (void)data;
+    (void)feedback;
+    (void)device;
+}
+
+static void feedback_tranche_formats(void *data,
+                                     struct zwp_linux_dmabuf_feedback_v1 *feedback,
+                                     struct wl_array *indices)
+{
+    (void)data;
+    (void)feedback;
+    (void)indices;
+}
+
+static void feedback_tranche_flags(void *data,
+                                   struct zwp_linux_dmabuf_feedback_v1 *feedback,
+                                   uint32_t flags)
+{
+    (void)data;
+    (void)feedback;
+    (void)flags;
+}
+
+static const struct zwp_linux_dmabuf_feedback_v1_listener feedback_listener = {
+    .done = feedback_done,
+    .format_table = feedback_format_table,
+    .main_device = feedback_main_device,
+    .tranche_done = feedback_tranche_done,
+    .tranche_target_device = feedback_tranche_target_device,
+    .tranche_formats = feedback_tranche_formats,
+    .tranche_flags = feedback_tranche_flags,
+};
+
+static int open_feedback_device(dev_t device_id)
+{
+    drmDevicePtr device = NULL;
+    if (drmGetDeviceFromDevId(device_id, 0, &device) != 0 || !device)
+        return -1;
+
+    const char *path = NULL;
+    if (device->available_nodes & (1 << DRM_NODE_RENDER))
+        path = device->nodes[DRM_NODE_RENDER];
+    else if (device->available_nodes & (1 << DRM_NODE_PRIMARY))
+        path = device->nodes[DRM_NODE_PRIMARY];
+    int fd = path ? open(path, O_RDWR | O_CLOEXEC) : -1;
+    drmFreeDevice(&device);
+    return fd;
+}
+
+static int init_gbm_from_feedback(App *app)
+{
+    if (!app->dmabuf || app->dmabuf_version < 4)
+        return -1;
+
+    struct zwp_linux_dmabuf_feedback_v1 *feedback =
+        zwp_linux_dmabuf_v1_get_default_feedback(app->dmabuf);
+    if (!feedback)
+        return -1;
+
+    DmabufFeedback result = {0};
+    int rc = zwp_linux_dmabuf_feedback_v1_add_listener(feedback, &feedback_listener, &result);
+    if (rc < 0) {
+        zwp_linux_dmabuf_feedback_v1_destroy(feedback);
+        return -1;
+    }
+    if (wl_display_roundtrip(app->display) < 0) {
+        zwp_linux_dmabuf_feedback_v1_destroy(feedback);
+        return -1;
+    }
+    zwp_linux_dmabuf_feedback_v1_destroy(feedback);
+    if (!result.have_main_device)
+        return -1;
+
+    int fd = open_feedback_device(result.main_device);
+    if (fd < 0)
+        return -1;
+    app->gbm = gbm_create_device(fd);
+    if (!app->gbm) {
+        close(fd);
+        return -1;
+    }
+    app->gbm_fd = fd;
+    return 0;
+}
 
 int wayland_init(App *app)
 {
@@ -53,18 +185,8 @@ int wayland_init(App *app)
     if (!app->fs_mgr || !app->viewporter)
         fprintf(stderr, "mangosnow: fractional-scale/viewporter not available, using integer scale\n");
     if (app->dmabuf) {
-        int fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
-        if (fd < 0)
-            fd = open("/dev/dri/card1", O_RDWR | O_CLOEXEC);
-        if (fd >= 0) {
-            app->gbm = gbm_create_device(fd);
-            if (app->gbm)
-                app->gbm_fd = fd;
-            else
-                close(fd);
-        }
-        if (!app->gbm)
-            fprintf(stderr, "mangosnow: GBM unavailable, falling back to wl_shm\n");
+        if (init_gbm_from_feedback(app) < 0)
+            fprintf(stderr, "mangosnow: GBM unavailable from linux-dmabuf feedback, using fallback buffers\n");
     }
 
     ClientInfo initial[MAX_CLIENTS];
