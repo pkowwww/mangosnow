@@ -501,6 +501,7 @@ typedef struct {
     int dir_wd;         /* watch on the parent directory, -1 when unwatched */
     char path[1024];
     char name[256];
+    char watch_name[256];
     long long mtime_ns; /* mtime of the config as last applied */
     long long size;     /* size of the config as last applied */
 } ConfigWatch;
