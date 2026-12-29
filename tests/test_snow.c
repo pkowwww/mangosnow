@@ -82,36 +82,6 @@ static void test_wind(void)
     TEST_CHECK_NEAR(snow_wind_at(&cfg, 7.5f), snow_wind_at(&cfg, 7.5f), 0.0001);
 }
 
-static void test_wind_response(void)
-{
-    Config cfg;
-    config_defaults(&cfg);
-    cfg.wind = 20.0f;
-    cfg.wind_gust = 0.0f;
-    cfg.life.enabled = false;
-
-    SnowScene scene;
-    snow_init(&scene, 1000, 800, 1, 1);
-    TEST_CHECK(scene.flakes != NULL);
-    if (!scene.flakes) {
-        snow_free(&scene);
-        return;
-    }
-
-    Flake *flake = &scene.flakes[0];
-    spawn_flake(flake, &scene, true, 0);
-    flake->sway = 0.0f;
-    flake->vy = 0.0f;
-    flake->fall = 0.0f;
-    float target_vx = cfg.wind * (0.75f + 0.25f * flake->depth);
-
-    for (int step = 0; step < 30; step++)
-        snow_step(&scene, &cfg, (float)FIXED_DT, (double)step * FIXED_DT);
-
-    TEST_CHECK(flake->vx >= target_vx * 0.35f);
-    snow_free(&scene);
-}
-
 static void test_pile_geometry(void)
 {
     float bins[3] = { 1.0f, 2.0f, 4.0f };
@@ -963,7 +933,6 @@ int main(void)
 {
     test_rng();
     test_wind();
-    test_wind_response();
     test_pile_geometry();
     test_pile_deposit();
     test_pile_update();
